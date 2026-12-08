@@ -1,0 +1,34 @@
+import unittest
+
+from foodqa.domain.parser import InvalidCompositionError, parse_ingredients
+
+
+class ParserTests(unittest.TestCase):
+    def test_nested_ingredients_keep_order_and_duplicates(self):
+        self.assertEqual(
+            parse_ingredients("Состав продукта: вода, смесь (а, б (в, г)), вода."),
+            ["вода", "смесь (а, б (в, г))", "вода"],
+        )
+
+    def test_retains_label_section_only(self):
+        for ending in (
+            "Пищевая ценность", "энергетическая ценность", "Изготовитель",
+            "производитель", "ГОСТ", "ТУ", "срок годности", "условия хранения",
+        ):
+            with self.subTest(ending=ending):
+                self.assertEqual(parse_ingredients(f"Марка. СОСТАВ: соль. {ending}: паспорт"), ["соль"])
+
+    def test_normalization_without_marker(self):
+        self.assertEqual(
+            parse_ingredients(" , СВЁКЛА, Е-211, e 211, E211, Е211, агар-агар,, морская\n соль. "),
+            ["свекла", "e211", "e211", "e211", "e211", "агар-агар", "морская соль"],
+        )
+
+    def test_markers_are_whole_words(self):
+        self.assertEqual(parse_ingredients("биосостав, тунец, густой"), ["биосостав", "тунец", "густой"])
+
+    def test_invalid_and_boundary_lengths(self):
+        for text in (None, 123, "", "  ", "., ,", "Состав: я. ГОСТ", "я" * 5001):
+            with self.subTest(text=str(text)[:20]), self.assertRaises(InvalidCompositionError):
+                parse_ingredients(text)
+        self.assertEqual(parse_ingredients("я" * 5000), ["я" * 5000])
