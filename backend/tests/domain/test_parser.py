@@ -24,6 +24,12 @@ class ParserTests(unittest.TestCase):
             ["свекла", "e211", "e211", "e211", "e211", "агар-агар", "морская соль"],
         )
 
+    def test_additive_suffixes_normalize_only_inside_a_code(self):
+        self.assertEqual(
+            parse_ingredients("E150a, Е150а, Е-150а, E-150a, е 150с, Е150е, соус"),
+            ["e150a", "e150a", "e150a", "e150a", "e150c", "e150e", "соус"],
+        )
+
     def test_markers_are_whole_words(self):
         self.assertEqual(parse_ingredients("биосостав, тунец, густой"), ["биосостав", "тунец", "густой"])
 

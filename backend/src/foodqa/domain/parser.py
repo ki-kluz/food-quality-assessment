@@ -12,7 +12,13 @@ _END = re.compile(
     r"\b(?:пищевая\s+ценность|энергетическая\s+ценность|изготовитель|"
     r"производитель|гост|ту|срок\s+годности|условия\s+хранения)\b"
 )
-_ADDITIVE = re.compile(r"\b[eе][\s-]*(?=[0-9]{3,4}\b|[0-9]{3,4}[a-z]\b)")
+_ADDITIVE = re.compile(r"\b[eе][\s-]*([0-9]{3,4})([a-zасе]?)\b")
+_SUFFIXES = str.maketrans("асе", "ace")
+
+
+def _normalize_additive(match: re.Match) -> str:
+    number, suffix = match.groups()
+    return "e" + number + suffix.translate(_SUFFIXES)
 
 
 def parse_ingredients(text: str) -> list[str]:
@@ -24,7 +30,7 @@ def parse_ingredients(text: str) -> list[str]:
     if start:
         text = text[start.end():]
     text = _END.split(text, maxsplit=1)[0]
-    text = _ADDITIVE.sub("e", text)
+    text = _ADDITIVE.sub(_normalize_additive, text)
     cleaned = "".join(
         char if char.isalnum() or char in ",()-" else " " for char in text
     )
