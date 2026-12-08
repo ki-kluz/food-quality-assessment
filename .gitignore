@@ -14,3 +14,8 @@ htmlcov/
 !.env.example
 node_modules/
 dist/
+
+/.agents/
+/.codex/
+/AGENTS.md
+/docs/agent-workflow.md

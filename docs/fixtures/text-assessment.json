@@ -1,0 +1,78 @@
+{
+  "references": {
+    "эталон а": {"id": "a", "base_penalty": 10, "category_weights": {"Категория А": 80}},
+    "эталон б": {"id": "b", "base_penalty": 20, "category_weights": {"Категория Б": 50}},
+    "эталон в": {"id": "c", "base_penalty": 5, "category_weights": {"Категория В": 50}}
+  },
+  "cases": [
+    {
+      "id": "design-example",
+      "request": {"text": "Состав: эталон а, эталон б. Пищевая ценность: 100 ккал."},
+      "status": 200,
+      "response": {
+        "score": 87,
+        "ingredients": ["эталон а", "эталон б"],
+        "unknown_ingredients": [],
+        "reasons": [
+          {"ingredient": "эталон а", "category": "Категория А", "penalty": 8},
+          {"ingredient": "эталон б", "category": "Категория Б", "penalty": 5}
+        ],
+        "partial_match": false
+      }
+    },
+    {
+      "id": "duplicate",
+      "request": {"text": "эталон а, эталон а, эталон б"},
+      "status": 200,
+      "response": {
+        "score": 87,
+        "ingredients": ["эталон а", "эталон а", "эталон б"],
+        "unknown_ingredients": [],
+        "reasons": [
+          {"ingredient": "эталон а", "category": "Категория А", "penalty": 8},
+          {"ingredient": "эталон б", "category": "Категория Б", "penalty": 5}
+        ],
+        "partial_match": false
+      }
+    },
+    {
+      "id": "partial",
+      "request": {"text": "эталон а, наполнитель (крахмал, вода), эталон б"},
+      "status": 200,
+      "response": {
+        "score": 87,
+        "ingredients": ["эталон а", "наполнитель (крахмал, вода)", "эталон б"],
+        "unknown_ingredients": ["наполнитель (крахмал, вода)"],
+        "reasons": [
+          {"ingredient": "эталон а", "category": "Категория А", "penalty": 8},
+          {"ingredient": "эталон б", "category": "Категория Б", "penalty": 5}
+        ],
+        "partial_match": true
+      }
+    },
+    {
+      "id": "half-rounding",
+      "request": {"text": "эталон в"},
+      "status": 200,
+      "response": {
+        "score": 98,
+        "ingredients": ["эталон в"],
+        "unknown_ingredients": [],
+        "reasons": [{"ingredient": "эталон в", "category": "Категория В", "penalty": 2.5}],
+        "partial_match": false
+      }
+    },
+    {
+      "id": "blank",
+      "request": {"text": "   "},
+      "status": 422,
+      "response": {"error": {"code": "INVALID_TEXT", "message": "Введите состав продукта повторно."}}
+    },
+    {
+      "id": "unknown",
+      "request": {"text": "неизвестный компонент"},
+      "status": 422,
+      "response": {"error": {"code": "UNRECOGNIZED_COMPOSITION", "message": "Состав не распознан. Введите состав продукта повторно."}}
+    }
+  ]
+}
