@@ -11,6 +11,15 @@ EXAMPLE = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"][0]
 URL = "/api/v1/scans/text"
 
 
+def test_rejects_overlength_input_before_assessment():
+    def unexpected(text):
+        pytest.fail("overlength text reached the service")
+
+    response = TestClient(create_api(unexpected)).post(URL, json={"text": "а" * 5001})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "INVALID_TEXT"
+
+
 def test_delegates_to_assessment_service():
     inputs = []
 

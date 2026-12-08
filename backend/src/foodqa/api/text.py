@@ -9,7 +9,7 @@ from starlette.exceptions import HTTPException
 
 
 class TextScan(BaseModel):
-    text: StrictStr
+    text: StrictStr = Field(min_length=1, max_length=5000)
 
 
 class ReasonResponse(BaseModel):
