@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#184b3c">
+  <title>Проверка состава · FoodQA</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header><div class="brand">Food<span>QA</span></div></header>
+  <main>
+    <h1>Проверка состава</h1>
+    <form>
+      <label for="composition">Состав продукта</label>
+      <p class="hint" id="hint">Введите ингредиенты в том порядке, в котором они указаны на упаковке.</p>
+      <textarea id="composition" name="text" rows="4" aria-describedby="hint"></textarea>
+      <button type="submit" disabled>Оценка</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="result" hidden aria-labelledby="result-title">
+      <h2 id="result-title" tabindex="-1">Общая оценка</h2>
+      <p id="score"></p>
+      <progress max="100" value="0" aria-label="Шкала оценки"></progress>
+      <p id="grade"></p>
+      <p class="hint">Оценка рассчитывается по методике системы, не является медицинским заключением и не заменяет консультацию со специалистом.</p>
+      <p id="partial" hidden><strong>Состав распознан частично</strong><br>Проверьте названия неизвестных ингредиентов и повторите ввод.</p>
+      <h3>Отрицательные факторы</h3>
+      <p id="reason-label"></p>
+      <ol id="reasons"></ol>
+      <h3>Неизвестные ингредиенты</h3>
+      <ul id="unknown"></ul>
+      <h3>Полный состав</h3>
+      <ol id="ingredients"></ol>
+      <button class="secondary" type="button" id="edit">Вернуться к вводу</button>
+    </section>
+  </main>
+</body>
+</html>
