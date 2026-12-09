@@ -1,0 +1,12 @@
+[
+  {
+    "id": "demo-additive",
+    "name": "Е-150а",
+    "is_e_additive": true,
+    "base_penalty": 10,
+    "categories": [
+      {"name": "Тестовая нулевая", "weight": 0},
+      {"name": "Тестовая полная", "weight": 100}
+    ]
+  }
+]
