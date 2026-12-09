@@ -63,6 +63,21 @@
       }
     },
     {
+      "id": "unknown-last-position",
+      "request": {"text": "эталон а, эталон б, неизвестный компонент"},
+      "status": 200,
+      "response": {
+        "score": 85,
+        "ingredients": ["эталон а", "эталон б", "неизвестный компонент"],
+        "unknown_ingredients": ["неизвестный компонент"],
+        "reasons": [
+          {"ingredient": "эталон а", "category": "Категория А", "penalty": 8},
+          {"ingredient": "эталон б", "category": "Категория Б", "penalty": 7.5}
+        ],
+        "partial_match": true
+      }
+    },
+    {
       "id": "blank",
       "request": {"text": "   "},
       "status": 422,
