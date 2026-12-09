@@ -7,6 +7,20 @@ const statusMessage = document.querySelector("#status");
 const result = document.querySelector("#result");
 const penaltyFormat = new Intl.NumberFormat("ru-RU", { maximumSignificantDigits: 8 });
 
+// Published Mini Apps use HTTPS. Local HTTP runs do not need the Telegram SDK.
+const telegramReady = location.protocol === "https:" && !window.Telegram?.WebApp
+  ? new Promise(resolve => {
+      const script = document.createElement("script");
+      script.src = "https://telegram.org/js/telegram-web-app.js?65";
+      const timeout = setTimeout(resolve, 10000);
+      script.onload = script.onerror = () => {
+        clearTimeout(timeout);
+        resolve();
+      };
+      document.head.append(script);
+    })
+  : Promise.resolve();
+
 function updateButton() {
   submit.disabled = input.readOnly || input.value.trim() === "";
 }
@@ -63,14 +77,23 @@ form.addEventListener("submit", async event => {
   form.setAttribute("aria-busy", "true");
   statusMessage.textContent = "Оцениваем состав…";
   try {
+    await telegramReady;
+    const headers = { "Content-Type": "application/json" };
+    const initData = window.Telegram?.WebApp?.initData;
+    if (typeof initData === "string" && initData.length > 0) {
+      headers["X-Telegram-Init-Data"] = initData;
+    }
     const response = await fetch("/api/v1/scans/text", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
+      redirect: "error",
       body: JSON.stringify({ text: input.value }),
       signal: AbortSignal.timeout(30000)
     });
     const data = await response.json();
-    if (response.status === 422 && typeof data.error?.message === "string") {
+    if (response.status === 401) {
+      statusMessage.textContent = "Откройте приложение заново из Telegram и повторите проверку.";
+    } else if (response.status === 422 && typeof data.error?.message === "string") {
       statusMessage.textContent = data.error.message;
     } else if (response.ok) {
       showResult(data);
