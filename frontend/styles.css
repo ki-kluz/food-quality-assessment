@@ -45,3 +45,12 @@ li.empty { list-style: none; margin-left: -1.65rem; color: #4b6054; }
 #history-confirm { max-width: min(25rem, calc(100% - 2rem)); border: 1px solid #d3ddd2; border-radius: .8rem; }
 #history-confirm::backdrop { background: #19342a77; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: .6rem; border: 0; padding: 0; }
+
+#admin-view form { margin-top: 1rem; }
+#admin-view fieldset { margin: 1rem 0 0; padding: .75rem; border: 1px solid #d3ddd2; border-radius: .5rem; min-width: 0; }
+#admin-view legend { font-weight: 650; }
+#admin-view fieldset label { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: .5rem; align-items: center; overflow-wrap: anywhere; font-size: 1rem; font-weight: 500; }
+#admin-view fieldset label + label { margin-top: .65rem; }
+#admin-view input { max-width: 100%; font: inherit; }
+#admin-view input[type="number"] { width: 100%; padding: .4rem; }
+#admin-file { display: block; margin: .5rem 0; }
