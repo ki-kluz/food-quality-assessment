@@ -81,6 +81,8 @@ def test_snapshot_exactly_once_and_preserves_original_result(history_client, his
     page = client.get(HISTORY, headers=headers(42)).json()
     assert len(page["items"]) == 1
     entry = page["items"][0]
+    assert entry["score"] == 87
+    assert entry["ingredients"] == ["эталон а", "эталон а", "эталон б"]
     path = HISTORY + "/" + entry["id"]
     assert client.get(path, headers=headers(42)).json() == {**entry, "raw_input": RAW}
     with psycopg.connect(history_database) as connection:
@@ -148,3 +150,11 @@ def test_paging_ties_and_owner_isolation(history_client, history_database):
     assert client.delete(HISTORY, headers=headers(42)).status_code == 204
     assert client.get(HISTORY, headers=headers(42)).json() == {"items": [], "next_cursor": None}
     assert client.get(HISTORY, headers=headers(43)).json()["items"] == other
+
+
+@pytest.mark.parametrize("path", [HISTORY + "/abc", HISTORY + "?before_time=bad&before_id=1"])
+def test_invalid_history_parameter_returns_field_validation_error(history_client, path):
+    response = history_client.get(path, headers=headers(42))
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail[0]["loc"][-1] in {"entry_id", "before_time"}

@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import http_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictStr, field_validator
@@ -57,7 +57,11 @@ def unrecognized_text(request: Request, exc: Exception) -> JSONResponse:
 
 def create_api(assess: Callable[[str, int | None], object]) -> FastAPI:
     app = FastAPI(title="FoodQA")
-    app.add_exception_handler(RequestValidationError, invalid_text)
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path == "/api/v1/scans/text" and request.method == "POST":
+            return invalid_text(request, exc)
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(HTTPException)
     async def body_parse_error(request: Request, exc: HTTPException):
