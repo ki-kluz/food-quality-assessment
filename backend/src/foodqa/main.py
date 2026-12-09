@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from foodqa.api.admin import AdminRequestError, admin_error, admin_router, parse_admin_ids
 from foodqa.api.history import history_router
 from foodqa.api.telegram import InvalidInitData, invalid_init_data, protect_api
 from foodqa.api.text import create_api, invalid_text, unrecognized_text
@@ -23,7 +24,7 @@ def unavailable_database(request: Request, exc: Exception) -> JSONResponse:
 
 
 def create_app(dsn: str | None = None, *, auth_mode: str = "local",
-               bot_token: str | None = None) -> FastAPI:
+               bot_token: str | None = None, admin_ids: frozenset[int] = frozenset()) -> FastAPI:
     if auth_mode not in {"local", "telegram"}:
         raise ValueError("FOODQA_AUTH_MODE must be local or telegram")
     if auth_mode == "local" and bot_token is not None:
@@ -61,12 +62,14 @@ def create_app(dsn: str | None = None, *, auth_mode: str = "local",
         protect_api(app, bot_token)
     app.add_exception_handler(InvalidInitData, invalid_init_data)
     app.add_exception_handler(psycopg.Error, unavailable_database)
+    app.add_exception_handler(AdminRequestError, admin_error)
     app.include_router(history_router(dsn))
+    app.include_router(admin_router(dsn, admin_ids))
 
     @app.middleware("http")
-    async def prevent_history_caching(request: Request, call_next) -> Response:
+    async def prevent_private_response_caching(request: Request, call_next) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith("/api/v1/history"):
+        if request.url.path.startswith(("/api/v1/history", "/api/v1/admin")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -82,7 +85,7 @@ def app_from_environment() -> FastAPI:
     default_mode = "local" if token is None else "telegram"
     return create_app(os.environ.get("FOODQA_DATABASE_URL"),
                       auth_mode=os.environ.get("FOODQA_AUTH_MODE", default_mode),
-                      bot_token=token)
+                      bot_token=token, admin_ids=parse_admin_ids(os.environ.get("FOODQA_ADMIN_TELEGRAM_IDS")))
 
 
 app = app_from_environment()
