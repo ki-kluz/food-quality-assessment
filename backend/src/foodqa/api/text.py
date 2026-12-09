@@ -4,12 +4,19 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StrictStr
+from pydantic import BaseModel, Field, StrictStr, field_validator
 from starlette.exceptions import HTTPException
 
 
 class TextScan(BaseModel):
     text: StrictStr = Field(min_length=1, max_length=5000)
+
+    @field_validator("text")
+    @classmethod
+    def reject_null_character(cls, text: str) -> str:
+        if "\x00" in text:
+            raise ValueError("Null characters cannot be stored as text")
+        return text
 
 
 class ReasonResponse(BaseModel):
@@ -48,7 +55,7 @@ def unrecognized_text(request: Request, exc: Exception) -> JSONResponse:
     }})
 
 
-def create_api(assess: Callable[[str], object]) -> FastAPI:
+def create_api(assess: Callable[[str, int | None], object]) -> FastAPI:
     app = FastAPI(title="FoodQA")
     app.add_exception_handler(RequestValidationError, invalid_text)
 
@@ -60,7 +67,7 @@ def create_api(assess: Callable[[str], object]) -> FastAPI:
 
     @app.post("/api/v1/scans/text", response_model=AssessmentResponse,
               responses={422: {"model": ErrorResponse}})
-    def scan_text(body: TextScan):
-        return assess(body.text)
+    def scan_text(body: TextScan, request: Request):
+        return assess(body.text, getattr(request.state, "telegram_user_id", None))
 
     return app

@@ -12,7 +12,7 @@ URL = "/api/v1/scans/text"
 
 
 def test_rejects_overlength_input_before_assessment():
-    def unexpected(text):
+    def unexpected(text, owner):
         pytest.fail("overlength text reached the service")
 
     response = TestClient(create_api(unexpected)).post(URL, json={"text": "а" * 5001})
@@ -23,7 +23,8 @@ def test_rejects_overlength_input_before_assessment():
 def test_delegates_to_assessment_service():
     inputs = []
 
-    def assess(text):
+    def assess(text, owner):
+        assert owner is None
         inputs.append(text)
         return EXAMPLE["response"]
 
@@ -38,7 +39,7 @@ def test_delegates_to_assessment_service():
     b"not-json", b'{"text":"\xff"}', b"",
 ])
 def test_rejects_invalid_request_before_assessment(body):
-    def unexpected(text):
+    def unexpected(text, owner):
         pytest.fail("invalid HTTP input reached the service")
 
     response = TestClient(create_api(unexpected)).post(
