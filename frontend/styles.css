@@ -31,7 +31,14 @@ progress { display: block; width: 100%; height: .8rem; accent-color: var(--grade
 ul, ol { margin: 0; padding-left: 1.65rem; line-height: 1.6; }
 li.empty { list-style: none; margin-left: -1.65rem; color: #4b6054; }
 .secondary { background: #e4eee6; color: #184b3c; }
-#status:empty { margin: 0; }
+#status:empty, #photo-status:empty { margin: 0; }
+
+.photo-upload { margin-bottom: .85rem; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.photo-actions button { margin-top: 0; }
+#photo-progress { margin-top: 1rem; accent-color: #184b3c; }
+#photo-progress[hidden] { display: none; }
+#retry-photo { margin-top: 0; }
 
 #open-history { margin: 0 0 .65rem; }
 #history-title { margin: 0; }

@@ -66,7 +66,7 @@ function showResult(assessment) {
     : score >= 50 ? ["middle", "Средняя оценка"] : ["low", "Низкая оценка"];
   result.dataset.band = band;
   document.querySelector("#score").textContent = score + "/100";
-  document.querySelector("progress").value = score;
+  result.querySelector("progress").value = score;
   document.querySelector("#grade").textContent = "Итог: " + grade;
   document.querySelector("#partial").hidden = !partial_match;
   document.querySelector("#reason-label").textContent = score < 100 ? "Оценка снижена:" : "";
@@ -121,6 +121,71 @@ form.addEventListener("submit", async event => {
   }
 });
 updateButton();
+
+const MAX_PHOTO_BYTES = 10_000_000;
+const largePhotoMessage = "Размер фото превышает 10 МБ. Выберите другое изображение.";
+const photoStatus = document.querySelector("#photo-status");
+const photoProgress = document.querySelector("#photo-progress");
+const retryPhoto = document.querySelector("#retry-photo");
+const photoPickers = [
+  [document.querySelector("#take-photo"), document.querySelector("#camera-file")],
+  [document.querySelector("#choose-photo"), document.querySelector("#gallery-file")]
+];
+let photoToRetry = null;
+
+const rejectedPhotoMessages = {
+  401: "Откройте приложение заново из Telegram и повторите проверку.",
+  413: largePhotoMessage,
+  415: "Поддерживаются только JPEG и PNG. Выберите другое изображение.",
+  422: "Не удалось прочитать фото. Сделайте новый снимок или выберите другое изображение."
+};
+
+async function uploadPhoto(photo) {
+  if (!photo || !photoProgress.hidden) return;
+  photoToRetry = null;
+  retryPhoto.hidden = true;
+  if (photo.size > MAX_PHOTO_BYTES) {
+    photoStatus.textContent = largePhotoMessage;
+    return;
+  }
+
+  photoProgress.hidden = false;
+  for (const [button] of photoPickers) button.disabled = true;
+  photoStatus.textContent = "Загружаем фото…";
+  try {
+    const body = new FormData();
+    body.append("photo", photo);
+    const response = await apiFetch("/api/v1/scans/photo", { method: "POST", body });
+    if (response.ok) {
+      photoStatus.textContent = "Фото принято и обработано.";
+    } else if (rejectedPhotoMessages[response.status]) {
+      photoStatus.textContent = rejectedPhotoMessages[response.status];
+    } else {
+      photoToRetry = photo;
+      photoStatus.textContent = "Не удалось обработать фото. Повторите загрузку или введите состав вручную.";
+    }
+  } catch {
+    photoToRetry = photo;
+    photoStatus.textContent = "Не удалось загрузить фото. Проверьте соединение и повторите загрузку.";
+  } finally {
+    photoProgress.hidden = true;
+    for (const [button] of photoPickers) button.disabled = false;
+    retryPhoto.hidden = !photoToRetry;
+  }
+}
+
+for (const [button, picker] of photoPickers) {
+  button.addEventListener("click", () => picker.click());
+  picker.addEventListener("change", () => {
+    const [photo] = picker.files;
+    picker.value = "";
+    uploadPhoto(photo);
+  });
+  picker.addEventListener("cancel", () => {
+    if (!photoToRetry) photoStatus.textContent = "Выбор фото отменён.";
+  });
+}
+retryPhoto.addEventListener("click", () => uploadPhoto(photoToRetry));
 
 const assessmentView = document.querySelector("#assessment-view");
 const historyView = document.querySelector("#history-view");
