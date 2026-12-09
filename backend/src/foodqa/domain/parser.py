@@ -55,3 +55,11 @@ def parse_ingredients(text: str) -> list[str]:
     if last_entry:
         ingredients.append(last_entry)
     return ingredients
+
+
+def normalize_catalog_name(name: str) -> str:
+    """Return the single stable lookup key for an imported ingredient name."""
+    entries = parse_ingredients(name)
+    if len(entries) != 1 or parse_ingredients(entries[0]) != entries:
+        raise InvalidCompositionError
+    return entries[0]
