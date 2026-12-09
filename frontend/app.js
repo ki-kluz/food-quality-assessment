@@ -182,7 +182,7 @@ function historyCard(entry) {
   return card;
 }
 
-async function historyRequest(path, options, onSuccess) {
+async function historyRequest(path, options, onSuccess, onMissing) {
   historyView.setAttribute("aria-busy", "true");
   historyView.querySelectorAll("button").forEach(button => { button.disabled = true; });
   historyStatus.textContent = "Подождите…";
@@ -191,6 +191,21 @@ async function historyRequest(path, options, onSuccess) {
     if (response.status === 401) {
       historyStatus.textContent = "Откройте приложение заново из Telegram и повторите проверку.";
       return;
+    }
+    if (response.status === 404 && onMissing) {
+      onMissing();
+      historyStatus.textContent = "Эта проверка уже удалена.";
+      if (!historyItems.childElementCount && !nextHistoryCursor) {
+        historyStatus.textContent += " История проверок пуста.";
+      }
+      return;
+    }
+    if (response.status === 503) {
+      const data = await response.json();
+      if (typeof data.error?.message === "string" && data.error.message) {
+        historyStatus.textContent = data.error.message;
+        return;
+      }
     }
     if (!response.ok) throw new Error("History request failed");
     await onSuccess(response);
@@ -216,7 +231,7 @@ function loadHistory() {
 
 function deleteHistory(id, card) {
   const path = id ? "/api/v1/history/" + encodeURIComponent(id) : "/api/v1/history";
-  return historyRequest(path, { method: "DELETE" }, () => {
+  const removeFromList = () => {
     if (card) {
       card.remove();
     } else {
@@ -224,7 +239,8 @@ function deleteHistory(id, card) {
       nextHistoryCursor = null;
     }
     historyTitle.focus();
-  });
+  };
+  return historyRequest(path, { method: "DELETE" }, removeFromList, card ? removeFromList : null);
 }
 
 let confirmedAction = null;
