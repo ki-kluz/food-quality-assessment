@@ -119,8 +119,26 @@
     }
   }
 
+  // Compare decimal values before converting the submitted JSON numbers to binary floats.
+  function decimalKey(text) {
+    const [coefficient, exponent = "0"] = text.toLowerCase().split("e");
+    const [whole, fraction = ""] = coefficient.split(".");
+    const digits = (whole + fraction).replace(/^[+-]?0*/, "");
+    if (!digits) return "0";
+    const significant = digits.replace(/0+$/, "");
+    const power = Number(exponent) - fraction.length + (digits.length - significant.length);
+    return (coefficient.startsWith("-") ? "-" : "") + significant + "e" + power;
+  }
+
   rules.addEventListener("submit", event => {
     event.preventDefault();
+    for (const {field} of [...weightFields, ...penaltyFields]) {
+      if (decimalKey(field.value) !== decimalKey(String(field.valueAsNumber))) {
+        status.textContent = "Значение слишком точное для сохранения. Укажите меньше значащих цифр.";
+        field.focus();
+        return;
+      }
+    }
     const categories = weightFields
       .filter(({field, category}) => field.valueAsNumber !== Number(category.weight))
       .map(({field, category}) => ({name: category.name, weight: field.valueAsNumber}));
