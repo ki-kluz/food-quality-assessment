@@ -11,30 +11,51 @@
 <body>
   <header><div class="brand">Food<span>QA</span></div></header>
   <main>
-    <h1>Проверка состава</h1>
-    <form>
-      <label for="composition">Состав продукта</label>
-      <p class="hint" id="hint">Введите ингредиенты в том порядке, в котором они указаны на упаковке.</p>
-      <textarea id="composition" name="text" rows="4" aria-describedby="hint"></textarea>
-      <button type="submit" disabled>Оценка</button>
-    </form>
-    <p id="status" role="status"></p>
-    <section id="result" hidden aria-labelledby="result-title">
-      <h2 id="result-title" tabindex="-1">Общая оценка</h2>
-      <p id="score"></p>
-      <progress max="100" value="0" aria-label="Шкала оценки"></progress>
-      <p id="grade"></p>
-      <p class="hint">Оценка рассчитывается по методике системы, не является медицинским заключением и не заменяет консультацию со специалистом.</p>
-      <p id="partial" hidden><strong>Состав распознан частично</strong><br>Проверьте названия неизвестных ингредиентов и повторите ввод.</p>
-      <h3>Отрицательные факторы</h3>
-      <p id="reason-label"></p>
-      <ol id="reasons"></ol>
-      <h3>Неизвестные ингредиенты</h3>
-      <ul id="unknown"></ul>
-      <h3>Полный состав</h3>
-      <ol id="ingredients"></ol>
-      <button class="secondary" type="button" id="edit">Вернуться к вводу</button>
+    <div id="assessment-view">
+      <h1>Проверка состава</h1>
+      <button class="secondary" type="button" id="open-history">История проверок</button>
+      <p class="hint">Для истории сохраняются идентификатор Telegram, состав, дата и время проверки и балл. При проверке по фото изображение удаляется после распознавания.</p>
+      <form>
+        <label for="composition">Состав продукта</label>
+        <p class="hint" id="hint">Введите ингредиенты в том порядке, в котором они указаны на упаковке.</p>
+        <textarea id="composition" name="text" rows="4" aria-describedby="hint"></textarea>
+        <button type="submit" disabled>Оценка</button>
+      </form>
+      <p id="status" role="status"></p>
+      <section id="result" hidden aria-labelledby="result-title">
+        <h2 id="result-title" tabindex="-1">Общая оценка</h2>
+        <p id="score"></p>
+        <progress max="100" value="0" aria-label="Шкала оценки"></progress>
+        <p id="grade"></p>
+        <p class="hint">Оценка рассчитывается по методике системы, не является медицинским заключением и не заменяет консультацию со специалистом.</p>
+        <p id="partial" hidden><strong>Состав распознан частично</strong><br>Проверьте названия неизвестных ингредиентов и повторите ввод.</p>
+        <h3>Отрицательные факторы</h3>
+        <p id="reason-label"></p>
+        <ol id="reasons"></ol>
+        <h3>Неизвестные ингредиенты</h3>
+        <ul id="unknown"></ul>
+        <h3>Полный состав</h3>
+        <ol id="ingredients"></ol>
+        <button class="secondary" type="button" id="edit">Вернуться к вводу</button>
+      </section>
+    </div>
+
+    <section id="history-view" hidden aria-labelledby="history-title">
+      <h1 id="history-title" tabindex="-1">История проверок</h1>
+      <button class="secondary" type="button" id="back-to-assessment">К проверке состава</button>
+      <p id="history-status" role="status"></p>
+      <div id="history-items"></div>
+      <button class="secondary" type="button" id="history-more" hidden>Показать ещё</button>
+      <button class="danger" type="button" id="history-clear" hidden>Очистить историю</button>
     </section>
+
+    <dialog id="history-confirm" aria-labelledby="history-confirm-title">
+      <h2 id="history-confirm-title"></h2>
+      <form method="dialog" class="dialog-actions">
+        <button class="secondary" value="cancel" autofocus>Отмена</button>
+        <button class="danger" value="confirm" id="history-confirm-action"></button>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>
