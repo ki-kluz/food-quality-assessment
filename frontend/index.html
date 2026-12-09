@@ -7,6 +7,7 @@
   <title>Проверка состава · FoodQA</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer></script>
+  <script src="./admin.js" defer></script>
 </head>
 <body>
   <header><div class="brand">Food<span>QA</span></div></header>
@@ -14,6 +15,7 @@
     <div id="assessment-view">
       <h1>Проверка состава</h1>
       <button class="secondary" type="button" id="open-history">История проверок</button>
+      <button class="secondary" type="button" id="open-admin" hidden>Администрирование</button>
       <p class="hint">Для истории сохраняются идентификатор Telegram, состав, дата и время проверки и балл. При проверке по фото изображение удаляется после распознавания.</p>
       <form>
         <label for="composition">Состав продукта</label>
@@ -47,6 +49,26 @@
       <div id="history-items"></div>
       <button class="secondary" type="button" id="history-more" hidden>Показать ещё</button>
       <button class="danger" type="button" id="history-clear" hidden>Очистить историю</button>
+    </section>
+
+    <section id="admin-view" hidden aria-labelledby="admin-title">
+      <h1 id="admin-title" tabindex="-1">Администрирование</h1>
+      <button type="button" class="secondary" id="admin-back">К проверке состава</button>
+      <p id="admin-status" role="status"></p>
+      <form id="admin-rules">
+        <h2>Правила оценки</h2>
+        <p class="hint">Введите значения от 0 до 100. Сохранённые правила применяются к следующим проверкам.</p>
+        <fieldset><legend>Веса категорий</legend><div id="admin-weights"></div></fieldset>
+        <fieldset><legend>Штрафы ингредиентов</legend><div id="admin-penalties"></div></fieldset>
+        <button type="submit">Сохранить правила</button>
+      </form>
+      <form id="admin-import">
+        <h2>Загрузка справочника</h2>
+        <p class="hint" id="admin-file-hint">Выберите JSON-файл с ингредиентами, их категориями, весами и штрафами.</p>
+        <label for="admin-file">Файл справочника</label>
+        <input id="admin-file" type="file" accept=".json,application/json" aria-describedby="admin-file-hint" required>
+        <button type="submit">Загрузить справочник</button>
+      </form>
     </section>
 
     <dialog id="history-confirm" aria-labelledby="history-confirm-title">

@@ -41,6 +41,7 @@ async function apiFetch(path, options = {}) {
 function updateButton() {
   submit.disabled = input.readOnly || input.value.trim() === "";
   openHistory.disabled = input.readOnly;
+  document.querySelector("#open-admin").disabled = input.readOnly;
 }
 
 function showList(selector, items) {
