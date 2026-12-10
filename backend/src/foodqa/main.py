@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from foodqa.api.admin import AdminRequestError, admin_error, admin_router, parse_admin_ids
 from foodqa.api.history import history_router
+from foodqa.api.photo import PHOTO_URL, PhotoProcessor, photo_router
 from foodqa.api.telegram import InvalidInitData, invalid_init_data, protect_api
 from foodqa.api.text import create_api, invalid_text, unrecognized_text
 from foodqa.domain import InvalidCompositionError, UnrecognizedCompositionError, assess_text
@@ -24,7 +25,8 @@ def unavailable_database(request: Request, exc: Exception) -> JSONResponse:
 
 
 def create_app(dsn: str | None = None, *, auth_mode: str = "local",
-               bot_token: str | None = None, admin_ids: frozenset[int] = frozenset()) -> FastAPI:
+               bot_token: str | None = None, admin_ids: frozenset[int] = frozenset(),
+               photo_processor: PhotoProcessor | None = None) -> FastAPI:
     if auth_mode not in {"local", "telegram"}:
         raise ValueError("FOODQA_AUTH_MODE must be local or telegram")
     if auth_mode == "local" and bot_token is not None:
@@ -63,13 +65,14 @@ def create_app(dsn: str | None = None, *, auth_mode: str = "local",
     app.add_exception_handler(InvalidInitData, invalid_init_data)
     app.add_exception_handler(psycopg.Error, unavailable_database)
     app.add_exception_handler(AdminRequestError, admin_error)
+    app.include_router(photo_router(photo_processor))
     app.include_router(history_router(dsn))
     app.include_router(admin_router(dsn, admin_ids))
 
     @app.middleware("http")
     async def prevent_private_response_caching(request: Request, call_next) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/history", "/api/v1/admin")):
+        if request.url.path == PHOTO_URL or request.url.path.startswith(("/api/v1/history", "/api/v1/admin")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
