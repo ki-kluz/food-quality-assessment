@@ -1,0 +1,117 @@
+import asyncio, math, re
+from fastapi import HTTPException
+from rapidfuzz import fuzz
+from . import pipeline as P, matcher
+from .config import SIM_THRESHOLD, UNRATED_SHARE, FUZZY_LEX_MIN
+from .embed import embed, vec
+
+INFO = """SELECT i.id, i.name, i.base_penalty * COALESCE(MAX(c.weight),1) AS pen,
+ COALESCE(array_agg(c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS cats
+ FROM ingredient i LEFT JOIN ingredient_category_link l ON l.ingredient_id=i.id
+ LEFT JOIN ingredient_category c ON c.id=l.category_id WHERE i.id=$1 GROUP BY i.id"""
+
+def lexically_close(name: str, alias: str) -> bool:
+    """Нейросеть находит «похожее по смыслу» даже для бессмыслицы. Принимаем такое совпадение, только если слова
+    ещё и похожи по буквам (аскорбиновая к-та ~ аскорбиновая кислота). Латиницу (английские названия) не режем."""
+    a, b = matcher.norm(name), matcher.norm(alias)
+    return bool(re.search(r"[a-z]", a)) or fuzz.partial_ratio(a, b) >= FUZZY_LEX_MIN
+
+
+async def match_one(conn, name: str, fuzzy: bool = True):
+    hit = (await matcher.get_index(conn)).find(name)
+    if hit:
+        iid, alias, sim = hit
+    else:
+        if not fuzzy or matcher.looks_like_gibberish(name):
+            return None
+        v = (await asyncio.to_thread(embed, [name]))[0]          # запасной вариант: близость по смыслу
+        row = await conn.fetchrow(
+            """SELECT ingredient_id, alias_text, 1-(embedding <=> $1::vector) AS sim
+               FROM ingredient_alias ORDER BY embedding <=> $1::vector LIMIT 1""", vec(v))
+        if not row or row["sim"] < SIM_THRESHOLD or not lexically_close(name, row["alias_text"]):
+            return None
+        iid, alias, sim = row["ingredient_id"], row["alias_text"], float(row["sim"])
+    info = await conn.fetchrow(INFO, iid)
+    return {"iid": info["id"], "matched": alias, "sim": float(sim),
+            "pen": float(info["pen"]), "cats": list(info["cats"])}
+
+def tree(rows) -> str:
+    """Плоский список -> «молоко, наполнитель (кусочки, сахар), …» с вложенностью."""
+    kids = {}
+    for r in rows:
+        kids.setdefault(r["parent_item_id"], []).append(r)
+    f = lambda r: r["name"] + (" (" + ", ".join(f(x) for x in kids[r["id"]]) + ")" if r["id"] in kids else "")
+    return ", ".join(f(r) for r in kids.get(None, []))
+
+def payload(aid, score, ts, rows, explanation=None):
+    known = [r for r in rows if r["ingredient_id"]]
+    cat = lambda r: ", ".join(r["category_names"])
+    neg = sorted((r for r in known if (r["penalty"] or 0) > 0), key=lambda r: -r["penalty"])[:3]
+    bad = {r["ingredient_id"] for r in known if (r["penalty"] or 0) > 0}
+    parents = {r["parent_item_id"] for r in rows if r["parent_item_id"]}
+    pos, seen = [], set()
+    for r in known:
+        if r["ingredient_id"] not in bad and r["ingredient_id"] not in seen and r["id"] not in parents:
+            seen.add(r["ingredient_id"]); pos.append(r)
+    unknown = [r["name"] for r in rows if not r["ingredient_id"]]
+    return {"id": aid, "score": score, "ts": int(ts.timestamp() * 1000),
+            "ingredients": [r["name"] for r in rows],
+            "positives": [{"name": r["name"], "category": cat(r)} for r in pos[:3]],
+            "negatives": [{"name": r["name"], "category": cat(r), "pen": r["penalty"]} for r in neg],
+            "full": tree(rows), "unknown": unknown, "unknownShare": len(unknown) / max(1, len(rows)),
+            "rated": len(unknown) / max(1, len(rows)) < UNRATED_SHARE, "explanation": explanation}
+
+async def assess(pool, uid: int, text: str) -> dict:
+    if not 1 <= len(text) <= 5000:
+        raise HTTPException(422, "Состав должен быть от 1 до 5000 символов. Отправьте его ещё раз.")
+    norm = P.normalize(text)
+    flat = P.extract(norm) if len(norm) >= 3 else []
+    if not flat:
+        raise HTTPException(422, "Не удалось прочитать состав. Отправьте его ещё раз.")
+    async with pool.acquire() as conn:
+        flat = (await matcher.get_index(conn)).refine(flat)
+        cache, items = {}, []
+        for name, parent in flat:
+            if name not in cache:
+                cache[name] = await match_one(conn, name)
+            items.append((name, parent, cache[name]))
+        known = {m["iid"]: m for _, _, m in items if m}          # FR-059: уникальные
+        unk = [n for n, _, m in items if not m]
+        if not known and all(matcher.looks_like_gibberish(n) for n in unk):
+            raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
+        # Много неизвестного (или всё неизвестно) — честную оценку поставить нельзя: сохраняем 0, клиент покажет «невозможно оценить»
+        rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
+        score = max(0, min(100, math.floor(100 - sum(m["pen"] for m in known.values()) + 0.5))) if rated else 0
+        async with conn.transaction():
+            await conn.execute("INSERT INTO users(telegram_id) VALUES($1) ON CONFLICT DO NOTHING", uid)
+            a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status) VALUES($1,$2,'EVALUATED') RETURNING id,created_at", uid, score)
+            ids, charged = [], set()
+            for pos, (name, parent, m) in enumerate(items):
+                pen = 0.0
+                if m and m["iid"] not in charged:
+                    pen = m["pen"]; charged.add(m["iid"])
+                ids.append(await conn.fetchval(
+                    """INSERT INTO assessment_item(assessment_id,parent_item_id,position,name,matched_name,
+                       category_names,similarity,penalty,ingredient_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
+                    a["id"], ids[parent] if parent is not None else None, pos, name, m and m["matched"],
+                    m["cats"] if m else [], m and m["sim"], pen if m else None, m and m["iid"]))
+        return await get_result(conn, a["id"], uid)
+
+async def get_result(conn, aid: int, uid: int) -> dict:
+    a = await conn.fetchrow("SELECT * FROM assessment WHERE id=$1 AND user_id=$2", aid, uid)  # NFR-015
+    if not a:
+        raise HTTPException(404, "Проверка не найдена")
+    rows = await conn.fetch("SELECT * FROM assessment_item WHERE assessment_id=$1 ORDER BY position", aid)
+    return payload(aid, a["score"], a["created_at"], rows, a["explanation"])
+
+async def flagged(pool, text: str) -> list[str]:
+    """Названия ингредиентов со штрафом — для оранжевой подсветки в «Распознанном тексте»."""
+    norm = P.normalize(text[:5000]); out = []
+    if len(norm) < 3:
+        return out
+    async with pool.acquire() as conn:
+        for name, _ in (await matcher.get_index(conn)).refine(P.extract(norm)):
+            m = await match_one(conn, name, fuzzy=False)    # подсветка при наборе — без нейросети, чтобы не тормозить
+            if m and m["pen"] > 0:
+                out.append(name)
+    return out

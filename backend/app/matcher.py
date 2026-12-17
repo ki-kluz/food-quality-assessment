@@ -1,0 +1,323 @@
+"""Сопоставление названий ингредиентов со справочником без нейросети: точное совпадение →
+совпадение по основам слов (кисломолочные/кисломолочный, жиры/жир) → вхождение синонима в название.
+Алгоритм зеркален frontend/js/app.js (демо-режим) — менять синхронно."""
+import re
+
+from rapidfuzz import fuzz, process
+from rapidfuzz.distance import Levenshtein
+
+_SUF = sorted("ыми ими ого его ому ему ами ями ов ев ей ой ий ый ая яя ое ее ые ие ых их ую юю ом ем ах ях ам ям а я у ю е о ы и ь й".split(),
+              key=len, reverse=True)
+_NOISE = {"замещенн", "замещен", "однозамещенн", "трехзамещенн"}
+_STOP = {"из", "и", "с", "со", "на", "в", "для", "по", "типа", "тип", "вид"}
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s.lower().replace("ё", "е")).strip()
+
+
+def stem(w: str) -> str:
+    for s in _SUF:
+        if w.endswith(s) and len(w) - len(s) >= 3:
+            return w[:-len(s)]
+    return w
+
+
+def _isE(x: str) -> bool:
+    return re.fullmatch(r"e\d{3,4}[a-d]?", x) is not None
+
+
+def toks(s: str) -> frozenset:
+    return frozenset(stem(t) for t in re.split(r"[\s\-/]+", norm(s)) if t and t not in _STOP)
+
+
+class Index:
+    def __init__(self, rows):
+        """rows: [(alias_text, ingredient_id)]"""
+        self.exact, self.eq, self.al = {}, {}, []
+        for alias, iid in rows:
+            n = norm(alias)
+            self.exact.setdefault(n, (iid, alias))
+            t = toks(n)
+            if t:
+                self.eq.setdefault(t, (iid, alias))
+                self.al.append((t, iid, alias))
+
+    def find(self, name: str):
+        """-> (ingredient_id, alias, similarity) | None"""
+        n = norm(name)
+        if n in self.exact:
+            return (*self.exact[n], 1.0)
+        t = toks(n)
+        if not t:
+            return None
+        if t in self.eq:
+            return (*self.eq[t], 0.98)
+        best = None
+        for at, iid, alias in self.al:
+            if at <= t and (len(at) >= 2 or len(at) / len(t) >= 0.5 or _isE(next(iter(at)))):
+                key = (len(at), any(_isE(x) for x in at), -len(t - at))
+                if best is None or key > best[0]:
+                    best = (key, iid, alias)
+        return (best[1], best[2], 0.9) if best else None
+
+
+    # ───────── разбиение слипшихся имён и отсечение «прозы» (для текста, прочитанного OCR) ─────────
+    def _words(self, name: str):
+        return [t for t in re.split(r"[\s\-/]+", norm(name)) if t and t not in _STOP]
+
+    def segment(self, name: str):
+        """Режет строку без запятых на куски по словарю (самое длинное совпадение слева направо).
+        -> [(текст, известен_ли)]"""
+        ws = self._words(name)
+        st = [stem(w) for w in ws]
+        out, unk, i = [], [], 0
+
+        def flush():
+            if unk:
+                out.append((" ".join(unk), False)); unk.clear()
+        while i < len(ws):
+            if out and out[-1][1] and not unk and (ws[i].isdigit() or st[i] in _NOISE):
+                i += 1; continue                                   # «…натрия 3 замещенный» — уточнение, не ингредиент
+            hit = None
+            for L in range(min(5, len(ws) - i), 0, -1):
+                key = frozenset(st[i:i + L])
+                if len(key) == L and key in self.eq and (L > 1 or len(ws[i]) >= 4):
+                    hit = L; break
+            if hit:
+                flush(); out.append((" ".join(ws[i:i + hit]), True)); i += hit
+            else:
+                unk.append(ws[i]); i += 1
+        flush()
+        return out
+
+    def refine(self, flat):
+        """См. _refine; затем убираем «заголовок» продукта перед составом и одиночные буквы-шум (на любом выходе)."""
+        flat = [(self._repair(n) or n if not n.startswith("\x00") else n, par) for n, par in flat]     # опечатки чиним ДО разбиения на куски
+        return self._drop_noise(self._drop_header(self._stitch(self._repair_unknown(self._refine(flat)))))
+
+    def _refine(self, flat):
+        """[(имя, индекс родителя)] -> то же, но (1) длинные слипшиеся имена разбиты по словарю,
+        (2) хвост из прозы (длинный неизвестный кусок после нескольких известных ингредиентов) отсечён."""
+        out, remap, known = [], {}, 0
+        for old_i, (name, parent) in enumerate(flat):
+            if name.startswith("\x00"):                           # одиночное содержимое скобок: берём только известное
+                name = name[1:]
+                hit = self.find(name)
+                par_hit = self.find(flat[parent][0].lstrip("\x00")) if parent is not None else None
+                if not hit or (par_hit and par_hit[0] == hit[0]):     # неизвестное или тот же ингредиент, что и снаружи
+                    continue
+            ws = self._words(name)
+            pieces = None
+            if len(ws) >= 4:
+                hit = self.find(name)
+                cover = 0.0
+                if hit:
+                    cover = len(toks(hit[1])) / max(1, len(toks(name)))
+                if not hit or cover < 1.0:
+                    seg = self.segment(name)
+                    prose = any(not k and len(self._words(t)) >= 5 for t, k in seg)      # длинный неизвестный кусок = проза
+                    if len(seg) >= 2 and (sum(1 for _, k in seg if k) >= 2 or not hit or prose):
+                        pieces = seg
+            if pieces is None and len(ws) >= 2:
+                hit = self.find(name)
+                if not hit or len(toks(hit[1])) < len(toks(name)):    # слипшиеся «говядина крахмал» (OCR потерял запятую)
+                    seg = self.segment(name)
+                    if len(seg) >= 2 and all(k for _, k in seg):      # режем, только если ВСЕ куски известны
+                        pieces = seg
+            if pieces is None:
+                pieces = [(name, bool(self.find(name)))]
+            first = True
+            for text, ok in pieces:
+                if not ok and len(self._words(text)) >= 5 and known >= 3:
+                    return out                                    # дальше идёт проза (предупреждения, пищевая ценность)
+                if ok:
+                    known += 1
+                if first:
+                    remap[old_i] = len(out)
+                    first = False
+                out.append((text, remap.get(parent) if parent is not None else None))
+        return out
+
+    def merge(self, lists):
+        """Объединяет результаты нескольких OCR-движков. Основа — список, где больше известных ингредиентов.
+        Из остальных берём только ИЗВЕСТНЫЕ словарю ингредиенты, которых в основе ещё нет (неизвестный мусор не тащим).
+        Если в основе есть непонятное слово, похожее на добавляемое («лимонная кмсiотм» ~ «лимонная кислота»), заменяем его
+        на месте, иначе добавляем в конец. Возвращает плоский список названий."""
+        lists = [l for l in lists if l]
+        if not lists:
+            return []
+        lists = sorted(lists, key=lambda l: -sum(1 for n, _ in l if self.find(n)))      # sorted стабилен: при равенстве порядок движков
+        names = [n for n, _ in lists[0]]
+        have = {h[0] for h in (self.find(n) for n in names) if h}
+        for other in lists[1:]:
+            for n, _p in other:
+                h = self.find(n)
+                if not h or h[0] in have or re.search(r"\b\d{1,2}\b", n):     # строки с «86» и т.п. — шум второго движка
+                    continue
+                have.add(h[0])
+                best, pos = 0.0, -1
+                for i, b in enumerate(names):
+                    if self.find(b):
+                        continue
+                    r = fuzz.ratio(b, n)
+                    if r > best:
+                        best, pos = r, i
+                if best >= 60:
+                    names[pos] = n
+                else:
+                    names.append(n)
+        return names
+
+    def _repair_unknown(self, items):
+        """Неизвестный элемент с опечаткой OCR («цирать натрия» вместо «цитрат натрия») чиним по словарю и оставляем,
+        только если после починки он опознался. Известные элементы не трогаем."""
+        out = []
+        for n, par in items:
+            if not self.find(n):
+                fixed = self._repair(n)
+                if fixed and self.find(fixed):
+                    n = fixed
+            out.append((n, par))
+        return out
+
+    def _repair(self, name):
+        if getattr(self, "_vocab", None) is None:
+            self._vocab = sorted({w for k in self.exact for w in re.split(r"[\s\-/]+", k) if len(w) >= 4 and re.fullmatch(r"[а-я]+", w)})
+            self._vocab_set = set(self._vocab)
+        words, changed = norm(name).split(" "), False
+        for i, w in enumerate(words):
+            if len(w) < 5 or w in self._vocab_set or not re.fullmatch(r"[а-я]+", w):
+                continue
+            r = process.extractOne(w, self._vocab, scorer=Levenshtein.distance, score_cutoff=2)        # не более 2 правок
+            if not r:
+                continue
+            cand = r[0]
+            # «сахарин» → «сахар» (разные слова, одно — начало другого) не чиним; первая буква должна совпасть
+            if cand[0] == w[0] and not (cand.startswith(w) or w.startswith(cand)):
+                words[i], changed = cand, True
+        return " ".join(words) if changed else None
+
+    def _stitch(self, items):
+        """OCR рвёт перечень на обрывки: «эфиры глицерина и смоляных / кислот)» превращается в «эфиры глицерина»,
+        «смоляных» и «кислот», причём порядок строк иногда путается. Чиним в два шага:
+        1) осиротевшее «кислот» приставляем к неизвестному прилагательному («смоляных»), если такое ровно одно;
+        2) соседние обрывки склеиваем, если склейка — точный синоним справочника (и хотя бы один обрывок был неизвестен)."""
+        items = list(items)
+        # шаг 1
+        orphans = [i for i, (n, _p) in enumerate(items) if norm(n) in _ORPHAN and not self.find(n)]
+        adjs = [i for i, (n, _p) in enumerate(items) if re.fullmatch(r"[а-я]{4,}(?:ых|их)", norm(n)) and not self.find(n)]
+        if len(orphans) == 1 and len(adjs) == 1:
+            o, a = orphans[0], adjs[0]
+            items[a] = (f"{items[a][0]} {items[o][0]}", items[a][1])
+            items = self._without(items, {o})
+        # шаг 2
+        i = 0
+        while i < len(items):
+            for size in (4, 3, 2):
+                win = items[i:i + size]
+                if len(win) < size or len({p for _n, p in win}) != 1:
+                    continue
+                idxs = set(range(i, i + size))
+                if any(p in idxs for _n, p in items):                          # у обрывков есть вложенные элементы — не трогаем
+                    continue
+                if all(self.find(n) for n, _p in win):
+                    continue
+                cand = " ".join(n for n, _p in win)
+                hit = self.find(cand)
+                # склейка должна добавлять смысл: «лимонная кислота» + «кислот» дали бы тот же набор основ — это просто повтор
+                if hit and hit[2] >= 0.98 and all(toks(cand) != toks(n) for n, _p in win):
+                    items[i] = (cand, win[0][1])
+                    items = self._without(items, set(range(i + 1, i + size)))
+                    break
+            i += 1
+        return items
+
+    @staticmethod
+    def _without(items, drop):
+        """Удаляет элементы по индексам и пересчитывает ссылки на родителей."""
+        remap, out = {}, []
+        for i, (n, par) in enumerate(items):
+            if i in drop:
+                continue
+            remap[i] = len(out)
+            out.append((n, par))
+        return [(n, remap.get(par) if par is not None else None) for n, par in out]
+
+    def _drop_noise(self, items):
+        """Неизвестные «слова» из 1–2 букв («ц», «а») — остатки скобок и запятых после OCR, не ингредиенты."""
+        keep = [bool(self.find(n)) or len(n.replace(" ", "")) > 2 for n, _p in items]
+        if all(keep):
+            return items
+        remap, out = {}, []
+        for i, (n, par) in enumerate(items):
+            if keep[i]:
+                remap[i] = len(out)
+                out.append((n, remap.get(par) if par is not None else None))
+        return out
+
+    def _drop_header(self, items):
+        """Если до первого известного ингредиента идёт длинный набор неизвестных слов — это название продукта или
+        рекламная строка («напиток безалкогольный тонизирующий …»), а не состав: отбрасываем. Короткий неизвестный
+        первый ингредиент (до 6 слов) оставляем."""
+        first = next((i for i, (n, _p) in enumerate(items) if self.find(n)), None)
+        if not first:
+            return items
+        lead = items[:first]
+        if sum(len(self._words(n)) for n, _p in lead) < 7:
+            return items
+        remap, out = {}, []
+        for i, (n, par) in enumerate(items):
+            if i < first:
+                continue
+            remap[i] = len(out)
+            out.append((n, remap.get(par) if par is not None else None))
+        return out
+
+
+_ORPHAN = {"кислот", "кислоты"}
+_VOW = set("аеёиоуыэюя")
+_ROWS = ("йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю")
+
+
+def looks_like_gibberish(name: str) -> bool:
+    """Набор букв, который не может быть названием ингредиента: «лоллолло», «хахахаха», «ццкрпл», «аааа».
+    Эвристика только по русским словам; латиницу, цифры и E-коды не трогаем."""
+    words = [w for w in re.split(r"[\s\-/,()]+", norm(name)) if w]
+    ru = [w for w in words if re.fullmatch(r"[а-я]+", w)]
+    if not ru:
+        return False
+
+    def bad(w: str) -> bool:
+        if len(w) < 4:
+            return False
+        if not set(w) & _VOW:
+            return True
+        if re.search(r"(.)\1\1", w):
+            return True
+        if re.search(r"[бвгджзклмнпрстфхцчшщ]{5,}", w):
+            return True
+        if any(w[i:i + 5] in row for row in _ROWS for i in range(len(w) - 4)):      # «ывапрол», «йцукен»: ряд клавиатуры
+            return True
+        for u in (2, 3, 4):                                   # повтор одного слога: «лоллолло», «хахахаха»
+            if len(w) >= max(6, 2 * u + 1) and w == (w[:u] * (len(w) // u + 1))[:len(w)]:
+                return True
+        return False
+    return sum(map(bad, ru)) * 2 >= len(ru)
+
+
+_IDX = None
+
+
+async def get_index(conn) -> Index:
+    global _IDX
+    if _IDX is None:
+        rows = await conn.fetch("SELECT alias_text, ingredient_id FROM ingredient_alias")
+        _IDX = Index([(r["alias_text"], r["ingredient_id"]) for r in rows])
+    return _IDX
+
+
+def reset():
+    """Вызывать после изменения справочника."""
+    global _IDX
+    _IDX = None

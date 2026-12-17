@@ -1,0 +1,29 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment: {POSTGRES_USER: foodqa, POSTGRES_PASSWORD: foodqa, POSTGRES_DB: foodqa}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foodqa -d foodqa"]
+      interval: 3s
+      retries: 20
+  api:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    volumes:
+      - hfcache:/root/.cache          # модель эмбеддингов
+      - easyocr:/root/.EasyOCR        # модели EasyOCR
+      - ./frontend:/srv/static        # правки фронта видны без пересборки
+      - ./db:/srv/db                  # правки словаря: сохранить файл → python -m app.seed
+  bot:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    env_file: .env
+    command: python bot.py
+    profiles: [bot]                 # необязательный: стартует только когда его вызвали явно (см. README)
+    depends_on: [api]
+    restart: unless-stopped
+volumes: {pgdata: {}, hfcache: {}, easyocr: {}}
