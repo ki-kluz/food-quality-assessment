@@ -1,0 +1,116 @@
+/* FoodQA — стили. Фоны и иконки вырезаны из макета (assets/). */
+:root{--ink:#003a5d;--green:#6ba51b;--gnum:#7db037;--gb:#99c162;--rb:#e27e7b;--or:#e8a63a;--ph:#819eab;--w:310px;--mt:26px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#edf1ea;color:var(--ink);font:500 15px/1.35 Nunito,system-ui,sans-serif}
+img{display:block}
+#bg,#bg2{position:fixed;top:var(--ct);height:var(--ch);left:0;right:0;margin:0 auto;width:var(--cw);z-index:0;pointer-events:none;background:#fff center top/cover no-repeat;box-shadow:0 0 30px rgba(0,0,0,.08)}
+
+/* экраны */
+.screen{position:fixed;top:var(--ct);height:var(--ch);left:0;right:0;margin:0 auto;width:var(--cw);z-index:1;display:none;flex-direction:column;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 0 calc(18px + env(safe-area-inset-bottom,0px));overflow-y:auto}
+.screen.on{display:flex}
+.top{display:flex;justify-content:space-between;width:100%;padding:0 8px;min-height:34px}
+.wrap{width:min(var(--w),calc(100% - 40px));display:flex;flex-direction:column;gap:14px;margin-top:var(--mt)}
+#welcome{--mt:54px}#home{--w:276px;--mt:25px}#photoS,#textS{--w:287px;--mt:64px}#result{--mt:24px}#hist{--w:300px;--mt:24px}
+
+/* рисованные рамки */
+.pill,.card,.sc{position:relative}
+.pill::before,.card::before{content:"";position:absolute;inset:0;border:2.5px solid var(--ink);border-radius:inherit;filter:url(#rough);pointer-events:none}
+.pos::before{border-color:var(--gb)}.neg::before{border-color:var(--rb)}
+.card{background:#fff;border-radius:30px;padding:16px 18px}
+.card h3{margin:0 0 6px;font:700 23px/1.1 Caveat,cursive}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:#fff;color:var(--ink);border:0;border-radius:999px;padding:9px 22px;font:600 22px/1 Caveat,cursive;text-transform:uppercase;cursor:pointer}
+.pill:active{transform:scale(.97)}.pill:disabled{opacity:.45;cursor:default}
+.pill:focus-visible,textarea:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.title{align-self:center;font-size:27px;font-weight:500;padding:7px 28px;cursor:default;text-align:center}
+.top .pill{font-size:16px;font-weight:600;padding:7px 13px}
+.pill.sm{font-size:16px;padding:5px 14px}.wide{width:84%;align-self:center;font-size:27px;font-weight:500}
+.start{align-self:center;font-size:28px;padding:8px 34px}
+.pol{font:500 15px/1.2 Nunito,sans-serif;text-transform:none;justify-content:space-between;text-align:left;border-radius:26px;padding:9px 14px}
+.i{height:20px;width:auto}.ci{border:0;background:none;padding:0;cursor:pointer;display:inline-flex}.ci .i{height:24px}
+.xr{position:absolute;top:12px;right:12px;z-index:2}
+h1{margin:0;text-align:center;font:700 58px/1 Caveat,cursive}
+
+/* главный */
+.big{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:212px;cursor:pointer;font:600 30px/1 Caveat,cursive;text-transform:uppercase}
+.note{width:98px}.row{display:flex;gap:10px}.row>*{flex:1}
+.ic{flex-direction:column;gap:6px;border-radius:30px;padding:12px 6px 10px;font-size:16px;font-weight:700}.i2{height:30px;width:auto}
+
+/* ввод / фото */
+.ed{min-height:330px;display:flex;flex-direction:column}.ed:focus-within::before{border-color:var(--green)}
+.edi{display:grid;flex:1}
+.hl,.edi textarea{grid-area:1/1;font:inherit;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;padding:0;margin:0;border:0;min-height:260px;border-radius:0;background:transparent}
+.edi textarea{color:transparent;caret-color:var(--ink);resize:none;overflow:hidden;outline:0}
+.edi textarea::placeholder{color:var(--ph)}.hl{pointer-events:none}.u{color:var(--or)}
+.photo{padding:0;aspect-ratio:4/5;overflow:hidden;box-shadow:0 0 14px rgba(0,58,93,.25)}
+.photo img{width:100%;height:100%;object-fit:cover;transform:scale(1.12);filter:blur(5px)}
+.photo span{position:absolute;right:16px;bottom:12px;color:rgba(255,255,255,.9);font-size:14px;z-index:2}
+
+/* результат */
+.score{display:flex;justify-content:space-between;font:700 26px/1.1 Caveat,cursive}#rs{color:var(--gnum)}
+.bar{height:14px;border-radius:8px;background:#d9d9d9;overflow:hidden;margin:6px 0 10px}.bar i{display:block;height:100%;border-radius:8px;transition:width .6s}
+ol{margin:0;padding-left:22px}
+.card:not(.open) #rf{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card:not(.open) #rp,.card:not(.open) #rn{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hint{margin:0;font-size:12px;text-align:center;opacity:.75}
+
+/* история */
+#hl{display:flex;flex-direction:column;gap:10px}
+.hi{display:flex;flex-direction:column;gap:3px;padding:9px 14px;border-radius:26px}
+.hi .h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dots{align-self:center;padding:9px 18px;gap:5px}.dots b{width:9px;height:9px;border-radius:50%;background:var(--green)}
+
+/* диалоги */
+.modal{position:fixed;top:var(--ct);height:var(--ch);left:0;right:0;margin:0 auto;width:var(--cw);z-index:5;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(50,55,60,.4)}
+.modal.on{display:flex}
+.dlg{width:min(360px,100%);background:#fff;border-radius:34px;padding:14px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.msg h3{margin:0 0 4px;font:600 24px/1.1 Caveat,cursive;text-transform:uppercase;text-align:center}.msg p{margin:0;font-size:14px}
+.dlg .row .pill{font-size:25px;padding:9px 8px;line-height:1.05}
+.loading{font-size:26px;padding:12px 24px}
+.spin{display:inline-block;width:22px;height:22px;border:3px dotted var(--green);border-radius:50%;animation:s 1.2s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:4s}.bar i{transition:none}}
+
+/* шторки */
+.modal.sheet{align-items:flex-end;padding:0;background:rgba(60,60,60,.45)}
+.sc{background:#fff;width:100%;max-width:560px;border-radius:40px 40px 0 0;padding:24px 20px calc(22px + env(safe-area-inset-bottom,0px));max-height:88dvh;display:flex;flex-direction:column;gap:10px}
+.sc::before{content:"";position:absolute;inset:0;border:2px solid var(--ink);border-bottom:0;border-radius:inherit;filter:url(#rough);pointer-events:none}
+.sc h2{margin:0;font:500 30px/1.05 Caveat,cursive;text-transform:uppercase;padding-right:56px}
+.sx{position:absolute;top:18px;right:18px;z-index:2}.sx .i{height:36px}
+.sub{margin:0}.sbody{overflow:auto;display:flex;flex-direction:column;gap:12px;padding:3px}
+.sbody .card{padding:14px 16px}.sbody li{margin:3px 0}
+.sbody .card:not(.open) ol{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.sbody .warn{display:flex;gap:12px;align-items:center}.warn .i{height:44px;flex:none}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 6px;border-bottom:1px solid #cfe0d0;text-align:left}
+
+/* кадр как в макете: 390×844 (на десктопе — «телефон» по центру), фон растягивается ровно на кадр */
+:root{--cw:min(100%,390px);--ch:100%;--ct:0px}
+@media (min-width:600px){
+:root{--cw:390px;--ch:min(100dvh,844px);--ct:calc((100dvh - min(100dvh,844px))/2)}
+#bg,#bg2,.screen,.modal{border-radius:30px}#bg{box-shadow:0 8px 40px rgba(0,0,0,.15)}}
+
+/* приветственный экран: координаты из макета */
+#welcome{--mt:105px}
+#welcome .wrap{gap:12px}
+#welcome h1{font-size:60px}
+#welcome .title{width:130px;min-height:44px;padding:0}
+#welcome .card{min-height:420px}
+#welcome .pol{min-height:49px}
+#welcome .start{width:94px;min-height:44px;padding:0;font-size:26px}
+
+#home{padding-top:calc(40px + env(safe-area-inset-top,0px))}
+#home .wrap{gap:9px}
+#home h1{margin-bottom:28px}
+#home .big{min-height:223px;border-radius:38px;font-size:27px;letter-spacing:.03em;gap:16px}
+#home .ic{min-height:78px;border-radius:36px;font-size:17px;letter-spacing:.04em;padding:10px 6px}
+
+/* ФОН — часть самого экрана. background-attachment:local прокручивает картинки вместе с содержимым средствами браузера
+   (без JS и без отставания), поэтому кисти всегда на одном месте относительно текста.
+   #bg — только белая «карточка»-кадр со скруглением и тенью; #bg2 больше не нужен. */
+#bg{background:#fff}#bg2{display:none}
+.screen{background-color:transparent;background-repeat:no-repeat;background-attachment:local;background-size:100% auto}
+body[data-bg=welcome] .screen{background-image:url(../assets/bg/welcome.webp);background-position:center top}
+body[data-bg=result] .screen{background-image:url(../assets/bg/result.webp);background-position:center top}
+/* две кисти: нижняя (первая в списке) лежит поверх верхней. home — как в макете: 586px от верха, но не выше низа контента */
+body[data-bg=home] .screen{background-image:url(../assets/bg/home-bottom.webp),url(../assets/bg/home-top.webp);background-size:100% auto,100% auto;background-position:center max(586px,100%),center top}
+body[data-bg=form] .screen{background-image:url(../assets/bg/form-bottom.webp),url(../assets/bg/form-top.webp);background-size:100% auto,100% auto;background-position:center bottom,center top}
+body[data-bg=history] .screen{background-image:url(../assets/bg/history-bottom.webp),url(../assets/bg/history-top.webp);background-size:100% auto,100% auto;background-position:center bottom,center top}
