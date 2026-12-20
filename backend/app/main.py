@@ -189,7 +189,12 @@ async def admin_ingredients(items: list[dict] = Body(...), uid: int = Depends(ad
     async with pool().acquire() as c, c.transaction():
         for n, rec in enumerate(items, 1):
             try:
-                if not {"name", "category", "penalty"} <= rec.keys():
+                if (not isinstance(rec.get("is_additive"), bool)
+                        or type(rec.get("penalty")) not in (int, float)
+                        or any(not isinstance(rec.get(k), str) or not rec[k].strip()
+                               for k in ("name", "category"))
+                        or not isinstance(rec.get("aliases", []), list)
+                        or any(not isinstance(a, str) or not a.strip() for a in rec.get("aliases", []))):
                     raise ValueError
                 await upsert(c, rec)
             except Exception:
@@ -197,10 +202,13 @@ async def admin_ingredients(items: list[dict] = Body(...), uid: int = Depends(ad
     return {"message": "Изменения применены", "count": len(items)}
 
 @app.put("/api/v1/admin/categories/{name}")
-async def admin_category(name: str, weight: float = Body(..., embed=True), uid: int = Depends(admin_user)):
+async def admin_category(name: str, weight: float = Body(..., embed=True, strict=True), uid: int = Depends(admin_user)):
     if not 0 <= weight <= 100:
         raise HTTPException(422, "Вес должен быть от 0 до 100")
-    await pool().execute("UPDATE ingredient_category SET weight=$1 WHERE name=$2", weight, name.lower())
+    updated = await pool().fetchval(
+        "UPDATE ingredient_category SET weight=$1 WHERE name=$2 RETURNING id", weight, name.strip().lower())
+    if updated is None:
+        raise HTTPException(404, "Категория не найдена")
     return {"message": "Изменения применены"}
 
 @app.get("/db/ingredients.js", include_in_schema=False)
