@@ -69,18 +69,25 @@ function extract(s){
 }
 function match(name){
   const r = findIng(name);
-  return r ? {name, key:r.n, cat:r.c, pen:r.p} : {name, key:null, cat:null, pen:0, unknown:true};
+  return r ? {name, key:r.n, category:r.c, pen:r.p, weight:r.weight ?? 100} : {name, key:null, cat:null, pen:0, unknown:true};
 }
 function evaluateLocal(text){
   PAR.clear(); const norm = normalize(text);
   if (norm.length < 3) throw new Error("short");
-  const seen=new Set(), items=[];
-  for(const n of extract(norm)){ if(seen.has(n))continue; seen.add(n); items.push(match(n)); }
-  const known = items.filter(i=>!i.unknown);
+  const items = extract(norm).map(match);
+  const seen = new Set(), known = [];
+  const span = 2 * Math.max(1, items.length - 1);
+  let numerator = 0;
+  items.forEach((item, index) => {
+    if(item.unknown || seen.has(item.key)){ item.pen = 0; return; }
+    seen.add(item.key);
+    const charge = item.pen * item.weight * (span - index);
+    numerator += charge;
+    item.pen = charge / (100 * span);
+    known.push(item);
+  });
   if(!known.length) throw new Error("none");
-  const charged = new Set(); let total = 0;
-  known.forEach(i => { if (!charged.has(i.key)) { charged.add(i.key); total += i.pen; } });   // каждый ингредиент штрафуется один раз
-  const score = Math.max(0,Math.min(100,Math.round(100 - total)));
+  const score = Math.max(0, Math.round(100 - numerator / (100 * span)));
   return {
     score, ingredients: items.map(i=>i.name), items,
     negatives: known.filter(i=>i.pen>0).sort((a,b)=>b.pen-a.pen).slice(0,3),

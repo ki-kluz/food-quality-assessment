@@ -238,3 +238,17 @@ def test_offer_correction(home):
     home.wait_for_selector("#mAlert.on")
     message = home.inner_text("#mAlert").lower()
     assert "пересн" in message or "введ" in message
+
+
+@srs("FR-059", "FR-060", "FR-063")
+@pytest.mark.parametrize("text,expected", [(M, 94), ("сахар, соль", 92), ("соль, сахар", 95),
+                                             ("сахар, сахар, соль", 92), ("сахар, соль, абракадабра", 91)])
+def test_demo_scoring(page, origin, text, expected):
+    page.goto(origin + "/?demo=1")
+    page.click(".start")
+    page.click("#bText")
+    page.fill("#ta", text)
+    page.click("#bEval")
+    page.wait_for_selector("#result.on")
+    assert page.inner_text("#rs") == f"{expected}/100"
+    assert page.inner_text("#rf").lower() == text
