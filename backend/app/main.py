@@ -156,8 +156,8 @@ async def explain(aid: int, uid: int = Depends(current_user)):
 @app.get("/api/v1/history")
 async def history(limit: int = 50, offset: int = 0, uid: int = Depends(current_user)):
     rows = await pool().fetch(
-        "SELECT id, score, created_at FROM assessment WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-        uid, min(limit, 100), offset)
+        "SELECT id, score, created_at FROM assessment WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
+        uid, max(0, min(limit, 100)), max(0, offset))
     its = await pool().fetch(
         "SELECT assessment_id, id, parent_item_id, name, ingredient_id FROM assessment_item WHERE assessment_id = ANY($1) ORDER BY position",
         [r["id"] for r in rows])

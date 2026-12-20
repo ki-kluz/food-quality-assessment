@@ -242,29 +242,73 @@ async function explain(){
 $("#bAI").onclick=explain;
 
 /* ===== История (сервер; без API_BASE — localStorage) ===== */
-const KEY="foodqa_hist"; let shown=5, open=new Set();
+const KEY="foodqa_hist"; const pageSize=5, expanded=new Set();
+let records=[], hasMore=false, historyRequest=0;
 const lload=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){return[]}};
 const store=a=>{try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}};
 function save(r){ if(API_BASE)return; const a=lload(); a.unshift({ts:r.ts,score:r.score,list:r.raw||r.ingredients.join(", "),r}); store(a); }
-async function hload(){ if(!API_BASE)return lload(); const r=await fetch(API_BASE+"/api/v1/history?limit=50",{headers:H}); if(!r.ok)throw 0; return (await r.json()).items; }
-async function hdel(h){ if(API_BASE)await fetch(API_BASE+"/api/v1/history/"+h.id,{method:"DELETE",headers:H}); else store(lload().filter(x=>x.ts!==h.ts)); }
+async function hload(offset){
+  if(!API_BASE) return lload().slice(offset,offset+pageSize+1);
+  const r=await fetch(API_BASE+`/api/v1/history?limit=${pageSize+1}&offset=${offset}`,{headers:H});
+  if(!r.ok) throw new Error();
+  return (await r.json()).items;
+}
+async function hdel(h){
+  if(!API_BASE) store(lload().filter(x=>x.ts!==h.ts));
+  else if(!(await fetch(API_BASE+"/api/v1/history/"+h.id,{method:"DELETE",headers:H})).ok)
+    throw new Error();
+}
 async function hopen(h){ try{ if(API_BASE){const r=await fetch(API_BASE+"/api/v1/history/"+h.id,{headers:H}); if(!r.ok)throw 0; last=await r.json();} else last=h.r; showResult(last); }catch(e){alertBox("Не получилось открыть","Повторите попытку позже.",[["Понятно"]])} }
 const fmt=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0");return `${p(d.getDate())}.${p(d.getMonth()+1)}.${d.getFullYear()} (${p(d.getHours())}:${p(d.getMinutes())})`};
-async function renderHist(reset){
-  if(reset){shown=5;open=new Set()}
-  let a=[]; try{a=await hload()}catch(e){ $("#hl").innerHTML='<div class="card">Не удалось загрузить историю. Повторите позже.</div>'; return; }
-  const key=h=>h.id||h.ts; if(reset&&a[0])open.add(key(a[0]));
-  const el=$("#hl"); el.innerHTML=a.length?"":'<div class="card">Пока пусто. Проверьте состав — результат появится здесь.</div>';
-  const vis=a.slice(0,Math.min(shown,8));
-  vis.forEach(h=>{
-    const o=open.has(key(h)), d=document.createElement("div"); d.className="card hi";
+async function renderHist(reset=false){
+  const request=++historyRequest;
+  const more=$("#bMore");
+  more.disabled=true;
+  if(reset){ records=[]; expanded.clear(); more.style.display="none"; $("#hl").textContent="Загружаем…"; }
+  try{
+    const page=await hload(records.length);
+    if(request!==historyRequest) return;
+    hasMore=page.length>pageSize;
+    records.push(...page.slice(0,pageSize));
+    drawHistory();
+  }catch(e){
+    if(request===historyRequest) alertBox("Не удалось загрузить историю","",[["Повторить",()=>renderHist(reset)],["Закрыть"]]);
+  }finally{
+    if(request===historyRequest) more.disabled=false;
+  }
+}
+function drawHistory(){
+  const key=h=>h.id||h.ts;
+  const el=$("#hl");
+  el.innerHTML=records.length?"":'<div class="card">Пока пусто. Проверьте состав — результат появится здесь.</div>';
+  records.forEach(h=>{
+    const o=expanded.has(key(h)), d=document.createElement("div"); d.className="card hi";
     d.innerHTML=`<div class="h"><span><b>Дата:</b> ${fmt(h.ts)}</span><span><button class="ci ex" aria-label="${o?"Свернуть":"Развернуть"}"><img class="i" src="assets/icons/${o?"minus":"expand"}.png" alt=""></button> <button class="ci x" aria-label="Удалить"><img class="i" src="assets/icons/close-sm.png" alt=""></button></span></div>`+(o?`<div><b>Оценка:</b> <span style="color:${hs(h)[0]};font-weight:800">${hs(h)[1]}</span></div><div><b>Список ингредиентов:</b> ${esc(h.list)}</div><button class="pill sm" style="align-self:flex-start">Открыть</button>`:"");
-    d.querySelector(".ex").onclick=()=>{o?open.delete(key(h)):(open.size>=2&&open.delete([...open][0]),open.add(key(h)));renderHist()};
-    d.querySelector(".x").onclick=async()=>{await hdel(h);renderHist()};
+    d.querySelector(".ex").onclick=()=>{
+      if(o) expanded.delete(key(h)); else expanded.add(key(h));
+      drawHistory();
+    };
+    d.querySelector(".x").onclick=async()=>{
+      try{
+        await hdel(h);
+        expanded.delete(key(h));
+        records=records.filter(x=>key(x)!==key(h));
+        drawHistory();
+        if(!records.length && hasMore) await renderHist(true);
+      }catch(e){ alertBox("Не удалось удалить запись","Повторите попытку.",[["Закрыть"]]); }
+    };
     const ob=d.querySelector(".pill"); if(ob) ob.onclick=()=>hopen(h);
     el.appendChild(d);
   });
-  $("#bMore").style.display=a.length>vis.length&&shown<8?"":"none";
+  $("#bMore").style.display=hasMore?"":"none";
 }
-$("#bMore").onclick=()=>{shown+=5;renderHist()};
-$("#bClear").onclick=()=>alertBox("Вы точно хотите очистить всю историю?","",[["Нет"],["Да",async()=>{ if(API_BASE)await fetch(API_BASE+"/api/v1/history",{method:"DELETE",headers:H}); else store([]); renderHist(true)}]]);
+$("#bMore").onclick=()=>renderHist();
+$("#bClear").onclick=()=>alertBox("Вы точно хотите очистить всю историю?","",[["Нет"],["Да",async()=>{
+  if(!API_BASE) store([]);
+  else {
+    try{
+      if(!(await fetch(API_BASE+"/api/v1/history",{method:"DELETE",headers:H})).ok) throw new Error();
+    }catch(e){ return alertBox("Не удалось очистить историю","Повторите попытку.",[["Закрыть"]]); }
+  }
+  await renderHist(true);
+}]]);

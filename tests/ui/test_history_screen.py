@@ -65,3 +65,15 @@ def test_confirm_clear(records):
     page.click("#bClear")
     page.click("#aR button:last-child")
     page.wait_for_selector("#hl :text('Пока пусто')")
+
+
+@srs("FR-080", "FR-086", "FR-087")
+def test_history_beyond_first_fifty(records):
+    page = records(51)
+    for count in range(10, 51, 5):
+        page.click("#bMore")
+        page.wait_for_function("n => document.querySelectorAll('.hi').length === n", arg=count)
+    page.click("#bMore")
+    page.wait_for_function("document.querySelectorAll('.hi').length === 51")
+    assert page.locator(".hi [aria-label=Развернуть]").count() == 51
+    assert not page.is_visible("#bMore")
