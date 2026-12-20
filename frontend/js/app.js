@@ -154,10 +154,15 @@ async function shrink(f,max=2000){
     const fd=new FormData(); fd.append("image",await shrink(f),"photo.jpg");
     const {"Content-Type":_,...HF}=H; const r=await fetch(API_BASE+"/api/v1/scans/image",{method:"POST",headers:HF,body:fd});
     if(!r.ok){ console.warn("scan/image",r.status,await r.text().catch(()=>"")); throw 0; } const d=await r.json();
-    if(!d.text || d.confidence===0) throw 0;
-    $("#ta").value=d.text; $("#bEval").disabled=false; $("#edh").hidden=false; refresh(); go("textS",true);
-    // Оценку сами не запускаем: человек сначала проверяет распознанный текст и жмёт «Оценка».
-    if(d.confidence<0.6 || d.ai_cleaned) alertBox("Проверьте текст","Мы не уверены в распознавании. Исправьте текст при необходимости и нажмите «Оценка».",[["Понятно"]]);
+    if(cur!=="photoS") return;
+    if(!d.text || !(d.confidence>0 && d.confidence<=1)) throw 0;
+    $("#ta").value=d.text; $("#bEval").disabled=false; $("#edh").hidden=false; refresh();
+    if(d.confidence>=0.6) {
+      await evaluate(d.text);
+    } else {
+      go("textS",true);
+      alertBox("Проверьте текст","Исправьте ошибки распознавания и нажмите «Оценка».",[["Понятно"]]);
+    }
   }catch(e){ alertBox("Фото не удалось проанализировать. Переснять?","",retryBtns); }
 });
 
@@ -173,6 +178,7 @@ async function evaluate(text){
     if(isRated(res)&&res.unknownShare>0.3) alertBox("Низкая достоверность оценки","Не удалось распознать более 30% ингредиентов. Итоговая оценка может быть неточной.",[["Понятно"]]);
   }catch(e){
     const msg = e&&e.message&&e.message!=="x" ? (e.message==="none"?"Состав не распознан. Проверьте текст или введите его заново.":e.message) : "Не удалось связаться с сервером. Проверьте интернет и повторите.";
+    if(cur==="photoS") go("textS",true);
     alertBox("Не получилось оценить", msg, [["Понятно"]]);
   }finally{ $("#mLoad").classList.remove("on") }
 }
@@ -195,7 +201,8 @@ function showResult(r){
   $("#bAI").style.display=ok?"":"none";                      // объяснять нечего, если оценки нет
   $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=li(r.negatives);
   $("#ru").textContent=r.unknown.length?r.unknown.join(", "):"Отсутствуют"; $("#rf").textContent=cap(r.full||r.raw||r.ingredients.join(", "));
-  go("result");
+  if(cur==="photoS") stack.push("textS");
+  go("result",cur==="photoS");
 }
 $("#bHow").onclick=async()=>{
   let rows=Object.entries(CATS).map(([k,v])=>[k,Math.min(...v),Math.max(...v)]);
