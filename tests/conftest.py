@@ -1,13 +1,16 @@
 """Сбор метаданных и изоляция окружения. Маркер указывает проверяемое свойство."""
+
 import csv
 import os
-from pathlib import Path
-import pytest
 import sys
+from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT.parent / "backend"), str(ROOT)]
 from support import users
+
 REPORT = {}
 RESULTS = {}
 
@@ -43,6 +46,7 @@ def isolated():
     if not tmp:
         pytest.skip("Нужен временный кластер. Запустите python3 tests/run.py all")
     from app import config
+
     assert config.DEV_MODE and config.DATABASE_URL == f"postgresql:///lab_evidence?host={tmp}&port=54187"
     assert Path(tmp, "data/postmaster.pid").is_file()
     assert not config.LLM_API_KEY
@@ -51,8 +55,9 @@ def isolated():
 
 @pytest.fixture(scope="session")
 def client(isolated):
-    from fastapi.testclient import TestClient
     from app.main import app
+    from fastapi.testclient import TestClient
+
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
 
@@ -60,6 +65,7 @@ def client(isolated):
 @pytest.fixture(scope="session")
 def sql(isolated):
     import asyncio
+
     import asyncpg
 
     async def query(statement, params):
@@ -81,8 +87,12 @@ def pytest_make_parametrize_id(config, val, argname):
     if isinstance(val, str):
         return val
     if isinstance(val, bytes):
-        return {b"GIF89a": "GIF", b"": "empty", b"\xff\xd8\xff": "JPEG",
-                bytes.fromhex("89504e470d0a1a0a"): "PNG"}.get(val)
+        return {
+            b"GIF89a": "GIF",
+            b"": "empty",
+            b"\xff\xd8\xff": "JPEG",
+            bytes.fromhex("89504e470d0a1a0a"): "PNG",
+        }.get(val)
 
 
 collect_ignore = ["legacy"]

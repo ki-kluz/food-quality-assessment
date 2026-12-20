@@ -2,79 +2,81 @@ import pytest
 from support import M, srs
 
 
-def select(page,label):
-    page.set_input_files("#fGal",dict(name="М.png",mimeType="image/png",buffer=label))
+def select(page, label):
+    page.set_input_files("#fGal", dict(name="М.png", mimeType="image/png", buffer=label))
 
 
-@srs("FR-023","FR-025")
-@pytest.mark.parametrize("confidence",[0.01,0.59])
-def test_confirm_text(home,label,confidence):
-    home.route("**/scans/image", lambda r:r.fulfill(json={"text":M,"confidence":confidence}))
-    select(home,label)
+@srs("FR-023", "FR-025")
+@pytest.mark.parametrize("confidence", [0.01, 0.59])
+def test_confirm_text(home, label, confidence):
+    home.route("**/scans/image", lambda r: r.fulfill(json={"text": M, "confidence": confidence}))
+    select(home, label)
     home.wait_for_selector("#mAlert.on")
-    assert home.input_value("#ta")==M
+    assert home.input_value("#ta") == M
     home.click("#aR button")
-    home.fill("#ta","молоко, сахар")
+    home.fill("#ta", "молоко, сахар")
     home.click("#bEval")
     home.wait_for_selector("#result.on")
-    assert home.inner_text("#rf").lower()=="молоко, сахар"
+    assert home.inner_text("#rf").lower() == "молоко, сахар"
 
 
-@srs("FR-024","FR-025")
-@pytest.mark.parametrize("confidence",[0.60,0.83,1.0])
-def test_automatic(home,label,confidence):
-    home.route("**/scans/image", lambda r:r.fulfill(json={"text":M,"confidence":confidence}))
-    select(home,label)
+@srs("FR-024", "FR-025")
+@pytest.mark.parametrize("confidence", [0.60, 0.83, 1.0])
+def test_automatic(home, label, confidence):
+    home.route("**/scans/image", lambda r: r.fulfill(json={"text": M, "confidence": confidence}))
+    select(home, label)
     home.wait_for_selector("#result.on,#textS.on")
-    assert home.is_visible("#result.on"),"Вместо автооценки открылся редактор"
+    assert home.is_visible("#result.on"), "Вместо автооценки открылся редактор"
 
 
-@srs("FR-026","FR-027","UI-056")
-@pytest.mark.parametrize("status",[200,422])
-def test_retry(home,label,status):
-    home.route("**/scans/image",lambda r:r.fulfill(status=status,json={"text":"","confidence":0}))
-    select(home,label)
+@srs("FR-026", "FR-027", "UI-056")
+@pytest.mark.parametrize("status", [200, 422])
+def test_retry(home, label, status):
+    home.route("**/scans/image", lambda r: r.fulfill(status=status, json={"text": "", "confidence": 0}))
+    select(home, label)
     home.wait_for_selector("#mAlert.on")
     assert "переснять" in home.inner_text("#mAlert").lower()
     home.click("#aR button:first-child")
     assert home.is_editable("#ta")
 
 
-@srs("FR-011","UI-053","UI-055","UI-057")
-@pytest.mark.parametrize("mime,size,word",[("image/gif",12,"формат"),("image/jpeg",10485761,"10 мб")])
-def test_rejected(home,mime,size,word):
-    home.set_input_files("#fGal",dict(name="photo",mimeType=mime,buffer=bytes(size)))
+@srs("FR-011", "UI-053", "UI-055", "UI-057")
+@pytest.mark.parametrize(
+    "mime,size,word", [("image/gif", 12, "формат"), ("image/jpeg", 10485761, "10 мб")]
+)
+def test_rejected(home, mime, size, word):
+    home.set_input_files("#fGal", dict(name="photo", mimeType=mime, buffer=bytes(size)))
     home.wait_for_selector("#mAlert.on")
     assert word in home.inner_text("#mAlert").lower()
     buttons = home.inner_text("#aR").lower()
     assert "фото" in buttons and "текст" in buttons
 
 
-@srs("FR-006","NFR-003","UI-051")
-def test_wait_for_photo(home,label):
+@srs("FR-006", "NFR-003", "UI-051")
+def test_wait_for_photo(home, label):
     pending = []
-    home.route("**/scans/image",pending.append)
-    select(home,label)
+    home.route("**/scans/image", pending.append)
+    select(home, label)
     home.wait_for_selector("#photoS.on")
     home.wait_for_timeout(3200)
     assert "загружаем" in home.inner_text("#photoS.on").lower()
-    pending[0].fulfill(json={"text":M,"confidence":0.59})
+    pending[0].fulfill(json={"text": M, "confidence": 0.59})
     home.wait_for_selector("#textS.on")
     assert not home.is_visible("#photoS.on")
 
 
-@srs("FR-005","FR-020","FR-021","FR-025","NFR-022")
-def test_real_photo_and_text(home,label):
+@srs("FR-005", "FR-020", "FR-021", "FR-025", "NFR-022")
+def test_real_photo_and_text(home, label):
     home.click("#bText")
-    home.fill("#ta",M)
+    home.fill("#ta", M)
     home.click("#bEval")
     home.wait_for_selector("#result.on")
-    previous = [home.inner_text(s) for s in ("#rs","#rn","#rf")]
+    previous = [home.inner_text(s) for s in ("#rs", "#rn", "#rf")]
     home.click("#result [data-go=home]")
-    select(home,label)
-    home.wait_for_selector("#textS.on,#result.on",timeout=30000)
+    select(home, label)
+    home.wait_for_selector("#textS.on,#result.on", timeout=30000)
     if home.is_visible("#textS.on"):
-        assert home.input_value("#ta").lower()==M
+        assert home.input_value("#ta").lower() == M
         home.click("#bEval")
         home.wait_for_selector("#result.on")
-    assert [home.inner_text(s) for s in ("#rs","#rn","#rf")]==previous
+    assert [home.inner_text(s) for s in ("#rs", "#rn", "#rf")] == previous

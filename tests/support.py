@@ -1,5 +1,7 @@
 """Общие входы и запросы к тестируемому API."""
+
 import itertools
+
 import pytest
 
 srs = pytest.mark.srs
