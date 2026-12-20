@@ -16,14 +16,14 @@
 
 <section class="screen on" id="welcome"><div class="wrap">
 <h1>FoodQA</h1><div class="pill title">Что это?</div>
-<div class="card">FoodQA («Система оценки качества состава пищевых продуктов») – приложение, которое анализирует ингредиенты продукта, выявляет потенциально нежелательные компоненты и пищевые добавки, а также оценивает безопасность и натуральность состава.<br><br>Пользователь может загрузить фотографию состава или ввести его текстом, после чего система предоставляет итоговый балл от 0 до 100 с подробным объяснением причин оценки.<br><br>Ориентация как на глобальные, так и на местные продукты.</div>
+<div class="card">FoodQA разбирает состав продукта и показывает оценку от 0 до 100 баллов. В результате вы увидите, какие ингредиенты снизили балл и какие остались неизвестными.<br><br>Сфотографируйте весь состав при хорошем освещении. Проверьте, что текст в фокусе и на упаковке нет бликов. Можно также выбрать готовое фото или ввести текст вручную.</div>
 <button class="pill pol" data-go="policy">Политика хранения и обработки данных<img class="i" src="assets/icons/expand.png" alt=""></button>
 <button class="pill start" data-go="home">Старт</button></div></section>
 
 <section class="screen" id="home">
-<div class="top"><button class="pill" data-go="welcome"><img class="i" src="assets/icons/back.png" alt="">Назад</button><button class="pill" id="toHist">История<img class="i" src="assets/icons/clock.png" alt=""></button></div>
+<div class="top"><button class="pill" data-go="welcome"><img class="i" src="assets/icons/back.png" alt="">Инструкция</button><button class="pill" id="toHist">История<img class="i" src="assets/icons/clock.png" alt=""></button></div>
 <div class="wrap"><h1>FoodQA</h1>
-<div class="card big" id="bText" role="button" tabindex="0"><img class="note" src="assets/icons/note.png" alt="">Ввести текст</div>
+<div class="card big" id="bText" role="button" tabindex="0"><img class="note" src="assets/icons/note.png" alt="">Ввести текст вручную</div>
 <div class="row"><button class="pill ic" id="bGal"><img class="i2" src="assets/icons/inbox.png" alt="">Выбрать фото</button><button class="pill ic" id="bCam"><img class="i2" src="assets/icons/camera.png" alt="">Сделать фото</button></div></div>
 <input type="file" id="fGal" accept="image/jpeg,image/png" hidden><input type="file" id="fCam" accept="image/jpeg,image/png" capture="environment" hidden></section>
 
