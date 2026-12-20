@@ -1,0 +1,7 @@
+-r ../backend/requirements.txt
+pytest>=8
+playwright>=1.49
+coverage>=7
+transformers==4.46.3
+numpy<2
+opencv-python-headless<4.12
