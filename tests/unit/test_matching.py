@@ -108,3 +108,9 @@ def test_vector_threshold(similarity, found, monkeypatch):
 )
 def test_merge_readings(index, texts, expected):
     assert index.merge([extract(normalize(t)) for t in texts]) == expected
+
+
+@srs("FR-049", "FR-052")
+@pytest.mark.parametrize("word,fixed", [("молокоо", "молоко"), ("сахарр", "сахар"), ("сахарин", None)])
+def test_duplicated_last_letter(index, word, fixed):
+    assert index._repair(word) == fixed

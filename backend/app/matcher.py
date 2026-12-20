@@ -189,6 +189,9 @@ class Index:
         for i, w in enumerate(words):
             if len(w) < 5 or w in self._vocab_set or not re.fullmatch(r"[а-я]+", w):
                 continue
+            if w[-1] == w[-2] and w[:-1] in self._vocab_set:
+                words[i], changed = w[:-1], True
+                continue
             r = process.extractOne(w, self._vocab, scorer=Levenshtein.distance, score_cutoff=2)        # не более 2 правок
             if not r:
                 continue
