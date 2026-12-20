@@ -39,7 +39,7 @@ def test_sign_in_required(client, method, path):
     assert client.request(method,path).status_code == 401
 
 
-@srs("BR-004", "FR-088")
+@srs("BR-004")
 @pytest.mark.parametrize("method,path,body", [
     ("POST",IMPORT,[]), ("PUT",WEIGHT+"молоко",{"weight":5})])
 def test_admin_only(client, uid, method, path, body):

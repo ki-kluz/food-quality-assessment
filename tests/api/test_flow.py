@@ -17,7 +17,7 @@ def request(c, method, url, status, uid=9001, **args):
     assert r.status_code == status
     return r.json()
 
-@pytest.mark.srs('FR-045', 'FR-046', 'FR-076', 'FR-083', 'NFR-015', 'BR-004')
+@pytest.mark.srs('FR-046', 'FR-076', 'FR-083', 'NFR-015', 'BR-004')
 def test_api(client):
     c = client
     request(c, "GET", history, 401, None)

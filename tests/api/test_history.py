@@ -32,7 +32,7 @@ def test_isolation(client,uid,method,other):
     assert client.get(path,headers=user(uid)).json() == item
 
 
-@srs("FR-082","FR-083","NFR-016")
+@srs("FR-083","NFR-016")
 def test_delete_one(client,uid):
     ids = [scan(client,uid)["id"] for _ in range(11)]
     path = HISTORY+"/"+str(ids[-1])
