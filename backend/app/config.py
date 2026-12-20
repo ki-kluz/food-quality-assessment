@@ -16,7 +16,7 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "openai/gpt-oss-120b")              # т
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip()}
 DEV_MODE = os.environ.get("DEV_MODE", "false").lower() == "true"
 SIM_THRESHOLD = 0.85          # FR-052
-MAX_IMAGE = 10 * 1024 * 1024  # FR-008
+MAX_IMAGE = 10_000_000  # FR-008
 # Автоочистка OCR через LLM: включается, только когда распознанный состав «плохой» (доля известных ингредиентов ниже порога)
 LLM_CLEAN = os.environ.get("LLM_CLEAN", "true").lower() == "true"
 LLM_CLEAN_BELOW = float(os.environ.get("LLM_CLEAN_BELOW", "0.6"))

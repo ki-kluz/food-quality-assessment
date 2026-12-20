@@ -96,7 +96,7 @@ async def _clean_for_display(raws):
 
 @app.post("/api/v1/scans/image")
 async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_user)):
-    data = await image.read()                     # только в памяти: фото нигде не сохраняется (NFR-017)
+    data = await image.read(MAX_IMAGE + 1)
     if len(data) > MAX_IMAGE:
         raise HTTPException(413, "Фото слишком большое. Загрузите файл до 10 МБ.")
     if not _sniff(data):

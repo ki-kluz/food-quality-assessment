@@ -25,7 +25,7 @@ def test_required_image(client, uid, name, label):
 @srs("FR-008", "FR-010", "NFR-006")
 @pytest.mark.parametrize("size", [9_999_999, 10_000_000, 10_000_001, 10_485_759, 10_485_760, 10_485_761])
 def test_decimal_mb(client, uid, label, size, monkeypatch):
-    """Граница по протоколу ФТ-03. Отдельно согласовать МБ и МиБ."""
+    """Граница по протоколу ФТ-03. 10 МБ равны 10 000 000 байт."""
     seen = []
 
     def read(data):

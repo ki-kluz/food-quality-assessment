@@ -42,7 +42,7 @@ def test_retry(home, label, status):
 
 @srs("FR-011", "UI-053", "UI-055", "UI-057")
 @pytest.mark.parametrize(
-    "mime,size,word", [("image/gif", 12, "формат"), ("image/jpeg", 10485761, "10 мб")]
+    "mime,size,word", [("image/gif", 12, "формат"), ("image/jpeg", 10000001, "10 мб"), ("image/jpeg", 10485761, "10 мб")]
 )
 def test_rejected(home, mime, size, word):
     home.set_input_files("#fGal", dict(name="photo", mimeType=mime, buffer=bytes(size)))

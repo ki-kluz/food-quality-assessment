@@ -140,7 +140,7 @@ async function shrink(f,max=2000){
 [$("#fGal"),$("#fCam")].forEach(inp=>inp.onchange=async()=>{
   const f=inp.files[0]; inp.value=""; if(!f)return;
   if(!/^image\/(jpeg|png)$/.test(f.type)) return alertBox("Формат не подходит","Загрузите фото в формате JPG или PNG.",retryBtns);
-  if(f.size>10*1024*1024) return alertBox("Фото слишком большое","Размер изображения превышает 10 МБ. Загрузите фото меньшего размера или введите текст, чтобы продолжить анализ.",retryBtns);
+  if(f.size>10000000) return alertBox("Фото слишком большое","Размер изображения превышает 10 МБ. Загрузите фото меньшего размера или введите текст, чтобы продолжить анализ.",retryBtns);
   $("#photo").src=URL.createObjectURL(f); go("photoS");
   try{
     if(!API_BASE) throw new Error("no-api");
