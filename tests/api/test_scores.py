@@ -97,3 +97,11 @@ def test_multiple_categories(client, sql, uid, extra):
     reason = r["negatives"][0]
     assert set(reason["category"].split(", ")) == {name, "запасная"}
     assert reason["pen"] == (16 if extra == 80 else 10)
+
+
+@srs("UI-036", "FR-060")
+def test_rule_units(client, refs, uid):
+    items = client.get("/api/v1/rules", headers=user(uid)).json()["items"]
+    assert next(row for row in items if row["category"] == A) == {
+        "category": A, "min": 10, "max": 10, "weight": 80,
+    }

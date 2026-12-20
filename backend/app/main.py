@@ -186,10 +186,10 @@ async def history_clear(uid: int = Depends(current_user)):
 @app.get("/api/v1/rules")
 async def rules(uid: int = Depends(current_user)):
     rows = await pool().fetch(
-        """SELECT c.name, MIN(i.base_penalty*c.weight) lo, MAX(i.base_penalty*c.weight) hi
+        """SELECT c.name, c.weight, MIN(i.base_penalty) lo, MAX(i.base_penalty) hi
            FROM ingredient_category c JOIN ingredient_category_link l ON l.category_id=c.id
-           JOIN ingredient i ON i.id=l.ingredient_id GROUP BY c.name ORDER BY hi DESC""")
-    return {"items": [{"category": r["name"], "min": r["lo"], "max": r["hi"]} for r in rows]}
+           JOIN ingredient i ON i.id=l.ingredient_id GROUP BY c.id ORDER BY hi DESC, c.name""")
+    return {"items": [{"category": r["name"], "weight": r["weight"], "min": r["lo"], "max": r["hi"]} for r in rows]}
 
 @app.post("/api/v1/admin/ingredients")      # FR-088…FR-099
 async def admin_ingredients(items: list[dict] = Body(...), uid: int = Depends(admin_user)):

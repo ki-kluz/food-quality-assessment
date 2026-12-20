@@ -175,7 +175,9 @@ async function evaluate(text){
     if(API_BASE){ const r=await fetch(API_BASE+"/api/v1/scans/text",{method:"POST",headers:H,body:JSON.stringify({text})}); if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||"x")} res=await r.json(); res.positives=res.positives||[]; res.negatives=res.negatives||[]; res.unknown=res.unknown||[]; res.unknownShare=res.unknownShare||0; }
     else { await new Promise(r=>setTimeout(r,500)); res=evaluateLocal(text); }
     last=res; save(res); showResult(res);
-    if(isRated(res)&&res.unknownShare>0.3) alertBox("Низкая достоверность оценки","Не удалось распознать более 30% ингредиентов. Итоговая оценка может быть неточной.",[["Понятно"]]);
+    if(res.unknownShare>0.3) alertBox("Состав распознан частично",
+      "Более 30% ингредиентов неизвестны. Для более точной оценки переснимите фото или введите состав вручную.",
+      [["Исправить",()=>go("textS",true)],["Переснять",()=>$("#fCam").click()],["Закрыть"]]);
   }catch(e){
     const msg = e&&e.message&&e.message!=="x" ? (e.message==="none"?"Состав не распознан. Проверьте текст или введите его заново.":e.message) : "Не удалось связаться с сервером. Проверьте интернет и повторите.";
     if(cur==="photoS") go("textS",true);
@@ -184,30 +186,42 @@ async function evaluate(text){
 }
 $("#bEval").onclick=()=>evaluate($("#ta").value);
 
-const lvl=s=>s>=80?["отличный состав!","#5a9a1a"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
+const lvl=s=>s>=80?["высокая оценка","#5a9a1a"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
 const isRated=r=>r.rated!==undefined?r.rated:(r.unknownShare||0)<0.5;      // «много неизвестного» = оценку ставить нельзя (порог 0.5 — как UNRATED_SHARE на сервере)
 const GRAY="#9aa5ad", STRIPES="repeating-linear-gradient(45deg,#c5ccd1 0 8px,#dfe3e6 8px 16px)";
 const hs=h=>(h.rated!==undefined?h.rated:isRated(h.r||{}))?[lvl(h.score)[1],h.score+" / 100"]:[GRAY,"невозможно оценить"];
-const li=a=>a.length?"<ol>"+a.map(i=>`<li>${esc(cap(i.name))}.</li>`).join("")+"</ol>":"Отсутствуют";
+const li=(a,details=false)=>a.length?"<ol>"+a.map(i=>{
+  const category = details && (i.category || i.cat);
+  return `<li>${esc(cap(i.name))}${category ? " — "+esc(category) : ""}.</li>`;
+}).join("")+"</ol>":"Отсутствуют";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])), cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 function showResult(r){
   const ok=isRated(r), part=ok&&(r.unknownShare||0)>0.3;
   let [l,c]=lvl(r.score);
-  if(!ok) l=(r.unknownShare||0)>=0.999?"невозможно оценить — ни один ингредиент не найден в справочнике":"невозможно оценить — больше половины ингредиентов нет в справочнике";
-  else if(part){ c="#e8a63a"; l+=", но оценка приблизительная: часть состава не распознана"; }
+  if(!ok) l=(r.unknownShare||0)>=0.999?"невозможно оценить — ни один ингредиент не найден в справочнике":"невозможно оценить — не менее половины ингредиентов нет в справочнике";
+  else if(part){ l+=", но оценка приблизительная: часть состава не распознана"; }
   const col=ok?c:GRAY;
   $("#rs").textContent=ok?r.score+"/100":"—"; $("#rs").style.color=col;
   $("#rb").style.width=ok?r.score+"%":"100%"; $("#rb").style.background=ok?c:STRIPES;
   $("#bAI").style.display=ok?"":"none";                      // объяснять нечего, если оценки нет
-  $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=li(r.negatives);
+  $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=r.negatives.length?"<b>Оценка снижена:</b>"+li(r.negatives,true):"Отсутствуют";
   $("#ru").textContent=r.unknown.length?r.unknown.join(", "):"Отсутствуют"; $("#rf").textContent=cap(r.full||r.raw||r.ingredients.join(", "));
   if(cur==="photoS") stack.push("textS");
   go("result",cur==="photoS");
 }
 $("#bHow").onclick=async()=>{
-  let rows=Object.entries(CATS).map(([k,v])=>[k,Math.min(...v),Math.max(...v)]);
-  if(API_BASE){try{const r=await fetch(API_BASE+"/api/v1/rules",{headers:H});if(r.ok)rows=(await r.json()).items.map(i=>[i.category,i.min,i.max])}catch(e){}}
-  $("#tbl").innerHTML="<tr><th>Категория</th><th>Штраф</th></tr>"+rows.map(([k,a,b])=>`<tr><td>${esc(k)}</td><td>${a}–${b}</td></tr>`).join("");
+  let rows=Object.entries(CATS).map(([category,v])=>({category,min:Math.min(...v),max:Math.max(...v),weight:100}));
+  if(API_BASE){
+    try{
+      const r=await fetch(API_BASE+"/api/v1/rules",{headers:H});
+      if(!r.ok) throw new Error();
+      rows=(await r.json()).items;
+    }catch(e){
+      return alertBox("Правила недоступны","Попробуйте открыть таблицу позже.",[["Понятно"]]);
+    }
+  }
+  $("#tbl").innerHTML="<tr><th>Категория</th><th>Вес, %</th><th>Базовый штраф</th></tr>"+
+    rows.map(i=>`<tr><td>${esc(i.category)}</td><td>${esc(i.weight)}</td><td>${esc(i.min)}–${esc(i.max)}</td></tr>`).join("");
   $("#mHow").classList.add("on");
 };
 
