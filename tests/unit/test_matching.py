@@ -85,7 +85,7 @@ def test_vector_threshold(similarity, found, monkeypatch):
         async def fetchrow(self, query, *args):
             if "AS sim" in query:
                 return dict(ingredient_id=4, alias_text="сахар", sim=similarity)
-            return dict(id=4, pen=8, cats=["сладкое"])
+            return dict(id=4, base_penalty=8, weight=100, cats=["сладкое"])
 
     monkeypatch.setattr(matcher, "_IDX", matcher.Index([]))
     monkeypatch.setattr(service, "embed", lambda texts: [[0.0] * 384])

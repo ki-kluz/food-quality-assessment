@@ -29,10 +29,11 @@ def test_api(client):
     p = request(c, "POST", v + "scans/preview", 200, json={"text": M})
     assert p["flagged"] == ["сахар", "соль"]
     r = request(c, "POST", scan, 200, json={"text": M})
-    assert r["score"] == 91
+    # 100 − 8 × 0.75 − 1 × 0.5 = 93.5
+    assert r["score"] == 94
     path = history + "/" + str(r["id"])
     request(c, "GET", path, 404, 9002)
-    assert request(c, "GET", path, 200)["score"] == 91
+    assert request(c, "GET", path, 200)["score"] == 94
     request(c, "DELETE", path, 200)
     request(c, "GET", path, 404)
 

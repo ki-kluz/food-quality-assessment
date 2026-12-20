@@ -1,12 +1,13 @@
-import asyncio, math, re
+import asyncio, re
 from fastapi import HTTPException
 from rapidfuzz import fuzz
 from . import pipeline as P, matcher
 from .config import SIM_THRESHOLD, UNRATED_SHARE, FUZZY_LEX_MIN
+from .scoring import Reference, calculate
 from .embed import embed, vec
 
-INFO = """SELECT i.id, i.name, i.base_penalty * COALESCE(MAX(c.weight),1) AS pen,
- COALESCE(array_agg(c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS cats
+INFO = """SELECT i.id, i.name, i.base_penalty, COALESCE(MAX(c.weight),100) AS weight,
+ COALESCE(array_agg(c.name ORDER BY c.weight DESC, c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS cats
  FROM ingredient i LEFT JOIN ingredient_category_link l ON l.ingredient_id=i.id
  LEFT JOIN ingredient_category c ON c.id=l.category_id WHERE i.id=$1 GROUP BY i.id"""
 
@@ -33,7 +34,7 @@ async def match_one(conn, name: str, fuzzy: bool = True):
         iid, alias, sim = row["ingredient_id"], row["alias_text"], float(row["sim"])
     info = await conn.fetchrow(INFO, iid)
     return {"iid": info["id"], "matched": alias, "sim": float(sim),
-            "pen": float(info["pen"]), "cats": list(info["cats"])}
+            "ref": Reference(iid, info["base_penalty"], info["weight"]), "cats": list(info["cats"])}
 
 def tree(rows) -> str:
     """Плоский список -> «молоко, наполнитель (кусочки, сахар), …» с вложенностью."""
@@ -81,20 +82,19 @@ async def assess(pool, uid: int, text: str) -> dict:
             raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
         # Много неизвестного (или всё неизвестно) — честную оценку поставить нельзя: сохраняем 0, клиент покажет «невозможно оценить»
         rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
-        score = max(0, min(100, math.floor(100 - sum(m["pen"] for m in known.values()) + 0.5))) if rated else 0
+        score, charges = calculate([m["ref"] if m else None for _, _, m in items])
+        if not rated:
+            score = 0
         async with conn.transaction():
             await conn.execute("INSERT INTO users(telegram_id) VALUES($1) ON CONFLICT DO NOTHING", uid)
             a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status) VALUES($1,$2,'EVALUATED') RETURNING id,created_at", uid, score)
-            ids, charged = [], set()
+            ids = []
             for pos, (name, parent, m) in enumerate(items):
-                pen = 0.0
-                if m and m["iid"] not in charged:
-                    pen = m["pen"]; charged.add(m["iid"])
                 ids.append(await conn.fetchval(
                     """INSERT INTO assessment_item(assessment_id,parent_item_id,position,name,matched_name,
                        category_names,similarity,penalty,ingredient_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
                     a["id"], ids[parent] if parent is not None else None, pos, name, m and m["matched"],
-                    m["cats"] if m else [], m and m["sim"], pen if m else None, m and m["iid"]))
+                    m["cats"] if m else [], m and m["sim"], charges[pos] if m else None, m and m["iid"]))
         return await get_result(conn, a["id"], uid)
 
 async def get_result(conn, aid: int, uid: int) -> dict:
@@ -112,6 +112,6 @@ async def flagged(pool, text: str) -> list[str]:
     async with pool.acquire() as conn:
         for name, _ in (await matcher.get_index(conn)).refine(P.extract(norm)):
             m = await match_one(conn, name, fuzzy=False)    # подсветка при наборе — без нейросети, чтобы не тормозить
-            if m and m["pen"] > 0:
+            if m and m["ref"].base > 0 and m["ref"].weight > 0:
                 out.append(name)
     return out
