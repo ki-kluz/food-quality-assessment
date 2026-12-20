@@ -2,6 +2,15 @@ import re
 import httpx
 from .config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 
+def valid_explanation(text, score):
+    """Отсекаем пустой ответ, превышение лимита и явные расхождения балла."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 1000:
+        return False
+    values = re.findall(r"(?<![\d.,])(-?\d+(?:[.,]\d+)?)\s*(?:/|из)\s*100\b", text, re.I)
+    values += re.findall(r'(?:оценка|итог|score)["\s:—=-]*(\d+(?:[.,]\d+)?)', text, re.I)
+    return all(float(v.replace(",", ".")) == score for v in values)
+
+
 async def explain(p: dict) -> str:
     """LLM получает уже рассчитанный балл и факты; балл не меняет (NFR-011)."""
     if not LLM_API_KEY:
@@ -13,7 +22,7 @@ async def explain(p: dict) -> str:
     body = {"model": LLM_MODEL, "temperature": 0.2, "max_completion_tokens": 2500, "response_format": {"type": "json_object"}, "messages": [
         {"role": "system", "content": "Ты объясняешь оценку состава продукта по-русски. "
          "Верни ТОЛЬКО JSON без пояснений: {\"positives\":[{\"name\":\"\",\"text\":\"\"}],\"negatives\":[{\"name\":\"\",\"text\":\"\"}]} — "
-         "text: «как может влиять», до 140 символов. Не меняй балл, не давай медицинских рекомендаций, "
+         "text: «как может влиять», до 100 символов. Весь JSON до 1000 символов. Не указывай балл, не давай медицинских рекомендаций, "
          "не называй продукт безопасным или опасным."},
         {"role": "user", "content": facts}]}
     async with httpx.AsyncClient(timeout=60) as c:

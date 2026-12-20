@@ -9,8 +9,9 @@ from support import API, HISTORY, scan, srs, user
 @srs("FR-073", "NFR-011", "BR-002")
 @pytest.mark.parametrize(
     "text,accept",
-    [("а" * 999, True), ("а" * 1000, True), ("а" * 1001, False), ("Итоговая оценка 12/100", False)],
-    ids=["999", "1000", "1001", "wrong-score"],
+    [("а" * 999, True), ("а" * 1000, True), ("а" * 1001, False), ("Итоговая оценка 12/100", False),
+     ("Оценка 94 из 100", True), ('{"score":12}', False), (" ", False), ("Баллы 12 из 100", False)],
+    ids=["999", "1000", "1001", "wrong-score", "correct", "wrong-json-score", "blank", "wrong-words"],
 )
 def test_explanation_contract(client, uid, monkeypatch, text, accept):
     async def model(_):

@@ -136,15 +136,22 @@ async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_u
 async def explain(aid: int, uid: int = Depends(current_user)):
     async with pool().acquire() as c:
         r = await service.get_result(c, aid, uid)
-        if r["explanation"]:
-            return {"explanation": r["explanation"], "data": _parse(r["explanation"])}
+    if llm.valid_explanation(r["explanation"], r["score"]):
+        text = r["explanation"]
+    else:
         try:
             text = await llm.explain(r)
         except Exception:
             log.exception("llm.explain не удался")
             raise HTTPException(503, "Объяснение временно недоступно")
-        await c.execute("UPDATE assessment SET explanation=$1 WHERE id=$2", text, aid)
-        return {"explanation": text, "data": _parse(text)}
+        if not llm.valid_explanation(text, r["score"]):
+            raise HTTPException(503, "Объяснение временно недоступно")
+        saved = await pool().fetchval(
+            "UPDATE assessment SET explanation=$1 WHERE id=$2 AND user_id=$3 RETURNING id",
+            text, aid, uid)
+        if saved is None:
+            raise HTTPException(404, "Проверка не найдена")
+    return {"explanation": text, "data": _parse(text)}
 
 @app.get("/api/v1/history")
 async def history(limit: int = 50, offset: int = 0, uid: int = Depends(current_user)):
