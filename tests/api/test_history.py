@@ -17,7 +17,7 @@ def test_recent_first(client, uid, values):
 def test_exact_input(client, uid, text, sql):
     record = scan(client, uid, text)
     saved = sql("SELECT * FROM assessment WHERE id=$1", record["id"])[0]
-    assert text in saved.values(), "В записи assessment отсутствует исходная строка"
+    assert text == saved["raw_input"], "В записи assessment отсутствует исходная строка"
 
 
 @srs("NFR-015")

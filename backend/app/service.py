@@ -84,7 +84,7 @@ async def assess(pool, uid: int, text: str) -> dict:
             score = 0
         async with conn.transaction():
             await conn.execute("INSERT INTO users(telegram_id) VALUES($1) ON CONFLICT DO NOTHING", uid)
-            a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status) VALUES($1,$2,'EVALUATED') RETURNING id,created_at", uid, score)
+            a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status,raw_input) VALUES($1,$2,'EVALUATED',$3) RETURNING id,created_at", uid, score, text)
             ids = []
             for pos, (name, parent, m) in enumerate(items):
                 ids.append(await conn.fetchval(
