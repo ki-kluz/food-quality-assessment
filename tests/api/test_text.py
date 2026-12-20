@@ -80,3 +80,10 @@ def test_preserve_structure(client, uid, text):
     r = scan(client, uid, text)
     assert r["full"] == text
     assert history(client, uid)[0]["list"] == text
+
+
+@srs("FR-028")
+@pytest.mark.parametrize("value", [None, True, 123, ["молоко"], {"name": "соль"}])
+def test_preview_requires_string(client, uid, value):
+    assert client.post(PREVIEW, headers=user(uid), json={"text": value}).status_code == 422
+    assert not history(client, uid)

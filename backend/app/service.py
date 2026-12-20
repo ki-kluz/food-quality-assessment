@@ -76,12 +76,9 @@ async def assess(pool, uid: int, text: str) -> dict:
             if name not in cache:
                 cache[name] = await match_one(conn, name)
             items.append((name, parent, cache[name]))
-        known = {m["iid"]: m for _, _, m in items if m}          # FR-059: уникальные
-        unk = [n for n, _, m in items if not m]
-        if not known and all(matcher.looks_like_gibberish(n) for n in unk):
-            raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
-        # Много неизвестного (или всё неизвестно) — честную оценку поставить нельзя: сохраняем 0, клиент покажет «невозможно оценить»
-        rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
+        if not any(m for _, _, m in items):
+            raise HTTPException(422, "Состав не распознан. Проверьте текст и отправьте его ещё раз.")
+        rated = sum(m is None for _, _, m in items) / len(items) < UNRATED_SHARE
         score, charges = calculate([m["ref"] if m else None for _, _, m in items])
         if not rated:
             score = 0

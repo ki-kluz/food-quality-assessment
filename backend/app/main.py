@@ -34,13 +34,20 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 pool = lambda: app.state.pool
 
+def input_text(body: dict) -> str:
+    text = body.get("text")
+    if not isinstance(text, str):
+        raise HTTPException(422, "Введите состав текстом и отправьте его ещё раз.")
+    return text
+
+
 @app.post("/api/v1/scans/text")
 async def scan_text(body: dict = Body(...), uid: int = Depends(current_user)):
-    return await service.assess(pool(), uid, str(body.get("text", "")))
+    return await service.assess(pool(), uid, input_text(body))
 
 @app.post("/api/v1/scans/preview")
 async def scan_preview(body: dict = Body(...), uid: int = Depends(current_user)):
-    return {"flagged": await service.flagged(pool(), str(body.get("text", "")))}
+    return {"flagged": await service.flagged(pool(), input_text(body))}
 
 def _parse(t):
     try:
