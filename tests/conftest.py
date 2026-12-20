@@ -3,9 +3,11 @@ import csv
 import os
 from pathlib import Path
 import pytest
-from support import users
+import sys
 
 ROOT = Path(__file__).resolve().parent
+sys.path[:0] = [str(ROOT.parent / "backend"), str(ROOT)]
+from support import users
 REPORT = {}
 RESULTS = {}
 
@@ -81,3 +83,6 @@ def pytest_make_parametrize_id(config, val, argname):
     if isinstance(val, bytes):
         return {b"GIF89a": "GIF", b"": "empty", b"\xff\xd8\xff": "JPEG",
                 bytes.fromhex("89504e470d0a1a0a"): "PNG"}.get(val)
+
+
+collect_ignore = ["legacy"]

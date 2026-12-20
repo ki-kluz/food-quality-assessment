@@ -8,7 +8,7 @@ import pytest
 from support import user
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def origin(isolated):
     import uvicorn
     from app.main import app
@@ -31,7 +31,7 @@ def origin(isolated):
             app.state.pool = previous
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def browser(origin):
     from playwright.sync_api import sync_playwright
     chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")

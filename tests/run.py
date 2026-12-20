@@ -49,7 +49,7 @@ def same_seed():
         (CACHE / "source" / f).is_file() and (SOURCE / f).read_bytes() == (CACHE / "source" / f).read_bytes()
         for f in files)
 @contextmanager
-def database(env):
+def database(env, legacy=False):
     # Новый кластер без TCP, только приватный Unix-сокет в каталоге владельца.
     root = Path(tempfile.mkdtemp(prefix="fqa-", dir="/tmp")).resolve()
     data = root / "data"
@@ -66,7 +66,9 @@ def database(env):
         pg("pg_ctl", "-D", data, "-l", log, "-o",
            f"-k {root} -p 54187 -c listen_addresses='' -c shared_buffers=32MB", "-w", "start")
         pg("createdb", DB)
-        if same_seed():
+        if legacy:
+            pass
+        elif same_seed():
             pg("pg_restore", "--exit-on-error", "--no-owner", "-d", DB, DUMP)
         else:
             print("Первичное заполнение справочника. Дождитесь окончания.", flush=True)
@@ -85,7 +87,7 @@ def database(env):
 
 
 def main():
-    modes = ["unit", "api", "formula", "ui", "system", "all", "manual", "ocr", "list"]
+    modes = ["unit", "api", "formula", "ui", "system", "all", "manual", "ocr", "list", "legacy"]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=modes, default="unit", nargs="?")
     parser.add_argument("-k", help="Фильтр выражением pytest")
@@ -100,7 +102,10 @@ def main():
     if mode == "ocr":
         return python(env, "-m", "app.selftest", "tests/data/label.png")
     db = mode not in {"unit", "list"}
-    with database(env) if db else nullcontext():
+    with database(env, mode=="legacy") if db else nullcontext():
+        if mode == "legacy":
+            from legacy.replay import replay
+            return replay(env,python,OUT)
         if mode == "manual":
             return python(env, "tests/manual.py", str(args.port))
         target = {"all": "tests", "list": "tests", "formula": "tests/api/test_flow.py"}.get(mode, "tests/"+mode)
