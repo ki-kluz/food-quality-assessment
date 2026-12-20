@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+import hashlib
 import os
 import shutil
 import subprocess as sp
@@ -60,7 +61,10 @@ def python(env, *args, check=False):
     ).returncode
 
 
-def same_seed():
+def local_catalog():
+    """Cache only a fresh, empty test catalog on the prepared Mac."""
+    if not LOCAL:
+        return None
     files = [
         "db/schema.sql",
         "db/ingredients.js",
@@ -68,15 +72,19 @@ def same_seed():
         "backend/app/catalog.py",
         "backend/app/embed.py",
     ]
-    return (
-        LOCAL
-        and DUMP.is_file()
+    if (
+        DUMP.is_file()
         and all(
             (CACHE / "source" / f).is_file()
             and (SOURCE / f).read_bytes() == (CACHE / "source" / f).read_bytes()
             for f in files
         )
-    )
+    ):
+        return DUMP
+    digest = hashlib.sha256(sp.check_output([PG / "pg_dump", "--version"]))
+    for name in files:
+        digest.update(hashlib.sha256((SOURCE / name).read_bytes()).digest())
+    return HERE / ".deps" / f"catalog-{digest.hexdigest()}.dump"
 
 
 @contextmanager
@@ -111,13 +119,18 @@ def database(env, legacy=False):
             "start",
         )
         pg("createdb", DB)
-        if legacy:
-            pass
-        elif same_seed():
-            pg("pg_restore", "--exit-on-error", "--no-owner", "-d", DB, DUMP)
-        else:
+        snapshot = None if legacy else local_catalog()
+        if snapshot and snapshot.is_file():
+            pg("pg_restore", "--exit-on-error", "--no-owner", "-d", DB, snapshot)
+        elif not legacy:
             print("Первичное заполнение справочника. Дождитесь окончания.", flush=True)
             python(env, "-m", "app.seed", check=True)
+            if snapshot and snapshot.parent.is_dir() and snapshot == local_catalog():
+                # Save before the first test or manual request, then publish atomically.
+                with tempfile.TemporaryDirectory(dir=snapshot.parent) as folder:
+                    tmp = Path(folder) / "seed.dump"
+                    pg("pg_dump", "-Fc", "-f", tmp, DB)
+                    tmp.replace(snapshot)
         env.update(FOODQA_TEMP_DB=str(root), FOODQA_PG_BIN=str(PG))
         yield
     except sp.CalledProcessError:
