@@ -1,4 +1,5 @@
 import asyncio, re
+from datetime import datetime, timezone
 from fastapi import HTTPException
 from rapidfuzz import fuzz
 from . import pipeline as P, matcher
@@ -62,29 +63,42 @@ def payload(aid, score, ts, rows, explanation=None):
             "full": tree(rows), "unknown": unknown, "unknownShare": len(unknown) / max(1, len(rows)),
             "rated": len(unknown) / max(1, len(rows)) < UNRATED_SHARE, "explanation": explanation}
 
+def structured_label(text: str) -> bool:
+    """Скобки, кавычки и тире обозначают уточнения внутри названий."""
+    return bool(re.search(r"[()«»„“”\"']|\s[-–—−]\s", text))
+
+
 async def assess(pool, uid: int, text: str) -> dict:
     if not 1 <= len(text) <= 5000:
         raise HTTPException(422, "Состав должен быть от 1 до 5000 символов. Отправьте его ещё раз.")
-    norm = P.normalize(text)
+    norm = P.normalize(text, ocr=False)
     flat = P.extract(norm) if len(norm) >= 3 else []
     if not flat:
         raise HTTPException(422, "Не удалось прочитать состав. Отправьте его ещё раз.")
     async with pool.acquire() as conn:
-        flat = (await matcher.get_index(conn)).refine(flat)
+        flat = (await matcher.get_index(conn)).refine_manual(flat, structured=structured_label(text))
         cache, items = {}, []
         for name, parent in flat:
             if name not in cache:
-                cache[name] = await match_one(conn, name)
+                cache[name] = await match_one(conn, name, fuzzy=False)
             items.append((name, parent, cache[name]))
-        if not any(m for _, _, m in items):
-            raise HTTPException(422, "Состав не распознан. Проверьте текст и отправьте его ещё раз.")
-        rated = sum(m is None for _, _, m in items) / len(items) < UNRATED_SHARE
+        known = {m["iid"]: m for _, _, m in items if m}          # FR-059: уникальные
+        unk = [n for n, _, m in items if not m]
+        if not known and all(matcher.looks_like_gibberish(n) for n in unk):
+            raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
+        if not known:
+            # Строим обычный результат без записи в историю. Индексы нужны только для tree().
+            rows = [{"id": pos, "parent_item_id": parent, "name": name, "ingredient_id": None}
+                    for pos, (name, parent, _) in enumerate(items)]
+            return payload(None, 0, datetime.now(timezone.utc), rows)
+
+        rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
         score, charges = calculate([m["ref"] if m else None for _, _, m in items])
         if not rated:
             score = 0
         async with conn.transaction():
             await conn.execute("INSERT INTO users(telegram_id) VALUES($1) ON CONFLICT DO NOTHING", uid)
-            a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status,raw_input) VALUES($1,$2,'EVALUATED',$3) RETURNING id,created_at", uid, score, text)
+            a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status) VALUES($1,$2,'EVALUATED') RETURNING id,created_at", uid, score)
             ids = []
             for pos, (name, parent, m) in enumerate(items):
                 ids.append(await conn.fetchval(
@@ -103,11 +117,12 @@ async def get_result(conn, aid: int, uid: int) -> dict:
 
 async def flagged(pool, text: str) -> list[str]:
     """Названия ингредиентов со штрафом — для оранжевой подсветки в «Распознанном тексте»."""
-    norm = P.normalize(text[:5000]); out = []
+    norm = P.normalize(text[:5000], ocr=False); out = []
     if len(norm) < 3:
         return out
     async with pool.acquire() as conn:
-        for name, _ in (await matcher.get_index(conn)).refine(P.extract(norm)):
+        index = await matcher.get_index(conn)
+        for name, _ in index.refine_manual(P.extract(norm), structured=structured_label(text)):
             m = await match_one(conn, name, fuzzy=False)    # подсветка при наборе — без нейросети, чтобы не тормозить
             if m and m["ref"].base > 0 and m["ref"].weight > 0:
                 out.append(name)

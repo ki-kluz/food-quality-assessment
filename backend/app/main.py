@@ -1,4 +1,4 @@
-import asyncio, asyncpg, pathlib, json, logging
+import asyncio, asyncpg, pathlib, json, logging, re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,12 +34,32 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 pool = lambda: app.state.pool
 
-def input_text(body: dict) -> str:
-    text = body.get("text")
-    if not isinstance(text, str):
-        raise HTTPException(422, "Введите состав текстом и отправьте его ещё раз.")
-    return text
+# Сначала исключаем обозначения добавок и витаминов, затем проверяем целые слова.
+# B8 оставляем для совместимости со справочником ингредиентов.
+_NUMBERED = P.NUMBERED_VITAMIN
+_CODES = re.compile(rf"\b(?:[eе]\s?-?[0-9]{{3,4}}[a-dавсд]?|{_NUMBERED})\b", re.I)
+_VITAMINS = re.compile(rf"\bвитамин(?:ы|а|ов)?(?:[\s,:;/(-]+{P.VITAMIN_CODE})+", re.I)
+_BAD_VITAMIN = re.compile(r"\b(?:[abcdehkавсденк]|pp|рр)[0-9]+\b", re.I)
+_WORDS = re.compile(r"[a-zA-Zа-яА-ЯёЁ0-9]+(?:[-‑–][a-zA-Zа-яА-ЯёЁ0-9]+)*")
 
+
+def input_text(body: dict, *, preview=False) -> str:
+    text = body.get("text")
+    if not isinstance(text, str) or len(text) > 5000:
+        raise HTTPException(422, "Введите состав текстом до 5000 символов и отправьте ещё раз.")
+    if preview and not text.strip():
+        return ""
+    check = _CODES.sub(" Е ", _VITAMINS.sub(" Е ", text))
+    if re.search(r"[^a-zA-ZА-Яа-яЁё0-9\s,;:.()\[\]/%+–—−‑«»„“”\"'-]", text):
+        raise HTTPException(422, "Уберите недопустимые символы и отправьте состав ещё раз.")
+    if _BAD_VITAMIN.search(check):
+        raise HTTPException(422, "Проверьте обозначение витамина. Например, B12, D3 или K2.")
+    if any(re.search("[a-zA-Z]", word) and not re.search("[А-Яа-яЁё]", word)
+           for word in _WORDS.findall(check)):
+        raise HTTPException(422, "Напишите английские слова по-русски и отправьте состав ещё раз.")
+    if not re.search(r"[А-Яа-яЁё]", check):
+        raise HTTPException(422, "Введите названия ингредиентов и отправьте состав ещё раз.")
+    return text
 
 @app.post("/api/v1/scans/text")
 async def scan_text(body: dict = Body(...), uid: int = Depends(current_user)):
@@ -47,7 +67,7 @@ async def scan_text(body: dict = Body(...), uid: int = Depends(current_user)):
 
 @app.post("/api/v1/scans/preview")
 async def scan_preview(body: dict = Body(...), uid: int = Depends(current_user)):
-    return {"flagged": await service.flagged(pool(), input_text(body))}
+    return {"flagged": await service.flagged(pool(), input_text(body, preview=True))}
 
 def _parse(t):
     try:
@@ -80,7 +100,7 @@ def _judge(known: int, total: int, conf: float):
 
 async def _clean_for_display(raws):
     """Показываем в «Распознанном тексте» только состав (без рекламы, предупреждений и таблицы пищевой ценности).
-    raws — тексты от нескольких OCR-движков: объединяем найденные ингредиенты. -> (текст, известных, всего)."""
+    raws — тексты от нескольких OCR-движков. Возвращаем текст и показатели совпадений со словарём."""
     raws = [raws] if isinstance(raws, str) else list(raws)
     try:
         async with pool().acquire() as conn:
@@ -88,15 +108,15 @@ async def _clean_for_display(raws):
         names = idx.merge([idx.refine(P.extract(P.normalize(r))) for r in raws if r.strip()])
         if names:
             t = ", ".join(names)
-            return t[:1].upper() + t[1:], sum(1 for n in names if idx.find(n)), len(names)
+            return t[:1].upper() + t[1:], matcher.CompositionQuality.measure(idx, names, raws)
     except Exception:
         log.exception("очистка распознанного текста не удалась")
-    return (max(raws, key=len) if raws else ""), 0, 0
+    return (max(raws, key=len) if raws else ""), matcher.CompositionQuality(0, 0, 0, 0)
 
 
 @app.post("/api/v1/scans/image")
 async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_user)):
-    data = await image.read(MAX_IMAGE + 1)
+    data = await image.read()                     # только в памяти: фото нигде не сохраняется (NFR-017)
     if len(data) > MAX_IMAGE:
         raise HTTPException(413, "Фото слишком большое. Загрузите файл до 10 МБ.")
     if not _sniff(data):
@@ -110,54 +130,57 @@ async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_u
     finally:
         del data
     log.info("OCR: движков %d, символов %s, уверенность %.2f", len(texts), [len(x) for x in texts], conf)
-    text, known, total = await _clean_for_display(texts)
+    separated = [P.separate_label_note(raw) for raw in texts]
+    texts = [body for body, _ in separated]
+    notes = list(dict.fromkeys(note for _, note in separated if note))
+    text, quality = await _clean_for_display(texts)
+    known, total = quality.known, quality.total
     conf, reject = _judge(known, total, conf)
     ai_cleaned = False
     # Состав получился плохим (мало известных ингредиентов / шум / пусто) -> отдаём весь сырой OCR той же LLM на очистку
-    poor = reject or not text.strip() or total < 3 or known / max(total, 1) < LLM_CLEAN_BELOW
+    poor = reject or not text.strip() or total < 3 or quality.coverage < LLM_CLEAN_BELOW
     if LLM_CLEAN and LLM_API_KEY and poor:
         try:
+            # Не передаём предупреждение о следах в список ингредиентов даже при очистке LLM.
             cleaned = await llm.clean_composition(texts)
             if cleaned:
-                t2, k2, n2 = await _clean_for_display([cleaned])
-                log.info("LLM-очистка: было %d из %d, стало %d из %d", known, total, k2, n2)
-                # принимаем, только если стало лучше (по доле и по числу известных), иначе оставляем как было
-                if n2 >= 2 and k2 / n2 >= known / max(total, 1):
-                    text, known, total, ai_cleaned = t2, k2, n2, True
+                t2, candidate = await _clean_for_display([cleaned])
+                ai_cleaned = candidate.improves_on(quality)
+                log.info("LLM-очистка: было %d из %d, стало %d из %d, разных %d → %d, точных %d → %d, выбран %s",
+                         known, total, candidate.known, candidate.total, quality.unique, candidate.unique,
+                         quality.exact, candidate.exact, "LLM" if ai_cleaned else "OCR")
+                if ai_cleaned:
+                    text, known, total = t2, candidate.known, candidate.total
                     conf, reject = _judge(known, total, max(conf, round(0.9 * known / total, 2)))
         except Exception:
             log.exception("LLM-очистка OCR не удалась, остаёмся с исходным результатом")
     log.info("OCR итог: известных %d из %d, уверенность %.2f%s", known, total, conf, ", отклонено как шум" if reject else "")
     if reject or not text.strip() or conf == 0:
         raise HTTPException(422, "Текст не найден. Переснимите фото крупнее или введите состав текстом.")
-    return {"text": text, "confidence": conf, "ai_cleaned": ai_cleaned}
+    result = {"text": text, "confidence": conf, "ai_cleaned": ai_cleaned}
+    if notes:
+        result["label_note"] = " / ".join(notes)
+    return result
 
 @app.post("/api/v1/scans/{aid}/explain")
 async def explain(aid: int, uid: int = Depends(current_user)):
     async with pool().acquire() as c:
         r = await service.get_result(c, aid, uid)
-    if llm.valid_explanation(r["explanation"], r["score"]):
-        text = r["explanation"]
-    else:
+        if r["explanation"]:
+            return {"explanation": r["explanation"], "data": _parse(r["explanation"])}
         try:
             text = await llm.explain(r)
         except Exception:
             log.exception("llm.explain не удался")
             raise HTTPException(503, "Объяснение временно недоступно")
-        if not llm.valid_explanation(text, r["score"]):
-            raise HTTPException(503, "Объяснение временно недоступно")
-        saved = await pool().fetchval(
-            "UPDATE assessment SET explanation=$1 WHERE id=$2 AND user_id=$3 RETURNING id",
-            text, aid, uid)
-        if saved is None:
-            raise HTTPException(404, "Проверка не найдена")
-    return {"explanation": text, "data": _parse(text)}
+        await c.execute("UPDATE assessment SET explanation=$1 WHERE id=$2", text, aid)
+        return {"explanation": text, "data": _parse(text)}
 
 @app.get("/api/v1/history")
 async def history(limit: int = 50, offset: int = 0, uid: int = Depends(current_user)):
     rows = await pool().fetch(
-        "SELECT id, score, created_at FROM assessment WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
-        uid, max(0, min(limit, 100)), max(0, offset))
+        "SELECT id, score, created_at FROM assessment WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+        uid, min(limit, 100), offset)
     its = await pool().fetch(
         "SELECT assessment_id, id, parent_item_id, name, ingredient_id FROM assessment_item WHERE assessment_id = ANY($1) ORDER BY position",
         [r["id"] for r in rows])
@@ -196,12 +219,7 @@ async def admin_ingredients(items: list[dict] = Body(...), uid: int = Depends(ad
     async with pool().acquire() as c, c.transaction():
         for n, rec in enumerate(items, 1):
             try:
-                if (not isinstance(rec.get("is_additive"), bool)
-                        or type(rec.get("penalty")) not in (int, float)
-                        or any(not isinstance(rec.get(k), str) or not rec[k].strip()
-                               for k in ("name", "category"))
-                        or not isinstance(rec.get("aliases", []), list)
-                        or any(not isinstance(a, str) or not a.strip() for a in rec.get("aliases", []))):
+                if not {"name", "category", "penalty"} <= rec.keys():
                     raise ValueError
                 await upsert(c, rec)
             except Exception:
@@ -209,13 +227,10 @@ async def admin_ingredients(items: list[dict] = Body(...), uid: int = Depends(ad
     return {"message": "Изменения применены", "count": len(items)}
 
 @app.put("/api/v1/admin/categories/{name}")
-async def admin_category(name: str, weight: float = Body(..., embed=True, strict=True), uid: int = Depends(admin_user)):
+async def admin_category(name: str, weight: float = Body(..., embed=True), uid: int = Depends(admin_user)):
     if not 0 <= weight <= 100:
         raise HTTPException(422, "Вес должен быть от 0 до 100")
-    updated = await pool().fetchval(
-        "UPDATE ingredient_category SET weight=$1 WHERE name=$2 RETURNING id", weight, name.strip().lower())
-    if updated is None:
-        raise HTTPException(404, "Категория не найдена")
+    await pool().execute("UPDATE ingredient_category SET weight=$1 WHERE name=$2", weight, name.lower())
     return {"message": "Изменения применены"}
 
 @app.get("/db/ingredients.js", include_in_schema=False)
