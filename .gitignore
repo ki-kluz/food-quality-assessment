@@ -1,4 +1,12 @@
 .env
+.env.*
+pgdata/
+*.dump
+*.sqlite*
+*.db
+*.sql
+!/db/schema.sql
+*.sql.gz
 __pycache__/
 *.pyc
 .venv/
