@@ -49,14 +49,19 @@ def test_recognition(client, uid, raw):
 @pytest.mark.parametrize("raw", [X, "неизвестный компонент"])
 def test_no_match(client, uid, raw):
     r = client.post(TEXT, json={"text": raw}, headers=user(uid))
-    assert (r.status_code, len(history(client, uid))) == (422, 0)
-    assert "состав не распознан" in r.json()["detail"].lower()
+    assert r.status_code == 200
+    result = r.json()
+    assert result["rated"] is False and result["id"] is None
+    assert result["unknownShare"] == 1 and result["unknown"] == [raw]
+    assert result["full"] == raw
+    assert history(client, uid) == []
 
 
 @srs("FR-054", "FR-061", "NFR-012")
 @pytest.mark.parametrize("n", [1, 3, 4, 5])
 def test_unknown_occurrences(client, uid, n):
     r = scan(client, uid, ", ".join(["молоко"] * (10 - n) + [X] * n))
+    assert r["id"] is not None and len(history(client, uid)) == 1
     assert r["unknown"] == [X] * n
     assert r["unknownShare"] == pytest.approx(n / 10)
     assert r["negatives"] == []

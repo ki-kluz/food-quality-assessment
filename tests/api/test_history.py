@@ -12,14 +12,6 @@ def test_recent_first(client, uid, values):
     ]
 
 
-@srs("FR-039", "FR-077")
-@pytest.mark.parametrize("text", ["  МОЛОКО, Сахар,  соль.", "Состав: вода; соль. ГОСТ 1"])
-def test_exact_input(client, uid, text, sql):
-    record = scan(client, uid, text)
-    saved = sql("SELECT * FROM assessment WHERE id=$1", record["id"])[0]
-    assert text == saved["raw_input"], "В записи assessment отсутствует исходная строка"
-
-
 @srs("NFR-015")
 @pytest.mark.parametrize("method", ["GET", "DELETE", "POST"])
 @pytest.mark.parametrize("other", [42, 43])

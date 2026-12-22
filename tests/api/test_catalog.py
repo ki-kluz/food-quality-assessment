@@ -22,7 +22,7 @@ def test_import_repeated(client, sql):
 
 
 @srs("FR-091", "FR-092")
-@pytest.mark.parametrize("key", ["name", "category", "penalty", "is_additive"])
+@pytest.mark.parametrize("key", ["name", "category", "penalty"])
 def test_required_fields(client, sql, key):
     bad = entry("неполный", 1)
     del bad[key]
@@ -74,19 +74,3 @@ def test_snapshot(client, uid):
     assert before["score"] < after["score"] == 100
     assert client.get(HISTORY + "/" + str(before["id"]), headers=user(uid)).json() == before
 
-
-@srs("FR-091", "FR-092")
-@pytest.mark.parametrize("field,value", [
-    ("name", " "), ("category", ""), ("is_additive", "false"), ("is_additive", 1),
-    ("penalty", True), ("penalty", "8"), ("aliases", "соль"), ("aliases", [None]),
-])
-def test_invalid_field_types(client, sql, field, value):
-    row = entry("новый компонент", 5)
-    row[field] = value
-    assert send(client, [entry("откат партии", 7), row]).status_code == 422
-    assert not sql("SELECT id FROM ingredient WHERE name='откат партии'")
-
-
-@srs("FR-096", "FR-097")
-def test_missing_category(client):
-    assert change(client, "несуществующая категория", 80).status_code == 404

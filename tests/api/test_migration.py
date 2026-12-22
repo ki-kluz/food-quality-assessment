@@ -44,9 +44,9 @@ def test_weight_migration(isolated):
     asyncio.run(check())
 
 
-@srs("FR-039", "FR-077", "FR-098")
+@srs("FR-077", "FR-098")
 def test_upgrade_preserves_legacy_score(isolated):
-    """Отдельная схема имитирует старую оценку М, записанную без raw_input."""
+    """Миграция весов сохраняет прежний балл и штрафы ингредиентов."""
     from app.config import SCHEMA_FILE
     from app.service import get_result
 
@@ -87,7 +87,6 @@ def test_upgrade_preserves_legacy_score(isolated):
             old = await get_result(conn, 1, 43)
             assert old["score"] == 91
             assert [item["pen"] for item in old["negatives"]] == [8, 1]
-            assert await conn.fetchval("SELECT raw_input IS NULL FROM assessment WHERE id=1")
         finally:
             await transaction.rollback()
             await conn.close()

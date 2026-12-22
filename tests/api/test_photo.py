@@ -51,6 +51,14 @@ def test_ocr_response(client, uid, label, conf, monkeypatch):
         assert r.json()["confidence"] == conf and r.json()["text"].lower() == M
 
 
+def test_explicit_gluten_and_trace_note(client, uid, label, monkeypatch):
+    raw = "Состав: вода, глютен, соль. Может содержать следы орехов. Пищевая ценность 100 г"
+    monkeypatch.setattr(ocr, "run_ocr_multi", lambda data: ([raw], 0.9))
+    result = upload(client, uid, label).json()
+    assert result["text"].lower() == "вода, глютен, соль"
+    assert result["label_note"] == "Может содержать следы орехов."
+
+
 @srs("FR-026", "UI-054", "UI-055")
 def test_ocr_error(client, uid, label, monkeypatch):
     def fail(data):
