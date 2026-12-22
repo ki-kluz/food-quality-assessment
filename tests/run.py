@@ -62,8 +62,9 @@ def python(env, *args, check=False):
 
 
 def local_catalog():
-    """Cache only a fresh, empty test catalog on the prepared Mac."""
-    if not LOCAL:
+    """Снимок справочника до запуска тестов, общий для одинаковых входных данных."""
+    cache_dir = os.getenv("FOODQA_CATALOG_CACHE")
+    if not cache_dir and not LOCAL:
         return None
     files = [
         "db/schema.sql",
@@ -71,9 +72,12 @@ def local_catalog():
         "backend/app/seed.py",
         "backend/app/catalog.py",
         "backend/app/embed.py",
+        "backend/app/config.py",
+        "backend/requirements.txt",
+        "tests/requirements.txt",
     ]
     if (
-        DUMP.is_file()
+        not cache_dir and DUMP.is_file()
         and all(
             (CACHE / "source" / f).is_file()
             and (SOURCE / f).read_bytes() == (CACHE / "source" / f).read_bytes()
@@ -84,7 +88,9 @@ def local_catalog():
     digest = hashlib.sha256(sp.check_output([PG / "pg_dump", "--version"]))
     for name in files:
         digest.update(hashlib.sha256((SOURCE / name).read_bytes()).digest())
-    return HERE / ".deps" / f"catalog-{digest.hexdigest()}.dump"
+    directory = Path(cache_dir) if cache_dir else HERE / ".deps"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"catalog-{digest.hexdigest()}.dump"
 
 
 @contextmanager
@@ -120,9 +126,17 @@ def database(env, legacy=False):
         )
         pg("createdb", DB)
         snapshot = None if legacy else local_catalog()
+        restored = False
         if snapshot and snapshot.is_file():
-            pg("pg_restore", "--exit-on-error", "--no-owner", "-d", DB, snapshot)
-        elif not legacy:
+            print("Восстановление справочника и векторов из снимка…", flush=True)
+            try:
+                pg("pg_restore", "--exit-on-error", "--no-owner", "-d", DB, snapshot)
+                restored = True
+            except sp.CalledProcessError:
+                print("Не удалось восстановить снимок. Создаём чистую базу заново.", flush=True)
+                pg("dropdb", DB)
+                pg("createdb", DB)
+        if not legacy and not restored:
             print("Первичное заполнение справочника. Дождитесь окончания.", flush=True)
             python(env, "-m", "app.seed", check=True)
             if snapshot and snapshot.parent.is_dir() and snapshot == local_catalog():
@@ -131,6 +145,7 @@ def database(env, legacy=False):
                     tmp = Path(folder) / "seed.dump"
                     pg("pg_dump", "-Fc", "-f", tmp, DB)
                     tmp.replace(snapshot)
+                print("Чистый снимок справочника сохранён.", flush=True)
         env.update(FOODQA_TEMP_DB=str(root), FOODQA_PG_BIN=str(PG))
         yield
     except sp.CalledProcessError:
