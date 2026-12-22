@@ -6,6 +6,105 @@ from app.pipeline import extract, normalize
 from support import srs
 
 
+def test_manual_repair_only_trims_extra_final_letters():
+    idx = matcher.Index([("агава", 1), ("сахар", 2), ("молоко", 3), ("кристалл", 4)])
+    flat = extract(normalize("авава, сахарр, молокооо, кристалл", ocr=False))
+    result = idx.refine_manual(flat)
+    assert [name for name, _ in result] == ["авава", "сахар", "молоко", "кристалл"]
+    assert idx.find(result[0][0]) is None
+    assert idx.refine([("авава", None)]) == [("авава", None)]
+    assert idx.refine_manual([("сахра", None)]) == [("сахра", None)]
+    assert idx.refine([("сахра", None)]) == [("сахар", None)]
+
+
+@pytest.fixture(scope="module")
+def catalog_index():
+    import json
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[2] / "db/ingredients.js").read_text(encoding="utf-8")
+    records = json.loads(source[source.index("["):source.rindex("]") + 1])
+    return matcher.Index([(alias, r["n"]) for r in records for alias in [r["n"], *r["a"]]])
+
+
+@pytest.mark.parametrize("ocr", [True, False])
+@pytest.mark.parametrize(("text", "expected"), [
+    ("витамины, b6,b12 сахар", ["витамины b6 b12", "сахар"]),
+    ("витамины (B6, B12) экстракт корня женьшеня", ["витамины b6 b12", "экстракт корня женьшеня"]),
+    ("витамины В6, В12, E211, кофеин", ["витамины в6 в12", "e211", "кофеин"]),
+    ("вода, краситель, каротина", ["вода", "краситель каротина"]),
+    ("вода, аскорбиновая, кислота, молочная, натуральный, соевый, соль",
+     ["вода", "аскорбиновая кислота", "соль"]),
+    ("вода, настой, магний, сухое, растительный, молоко", ["вода", "настой", "магний", "молоко"]),
+])
+def test_label_ingredients(catalog_index, ocr, text, expected):
+    refine = catalog_index.refine if ocr else catalog_index.refine_manual
+    assert refine(extract(normalize(text, ocr=ocr))) == [(n, None) for n in expected]
+
+
+@pytest.mark.parametrize(("raw", "names"), [
+    ("НАТУРАЛЬНЫЙ КОФЕИН (B Т,Ч: 8 ГУАРАНА)", ["натуральный кофеин", "гуарана"]),
+    ("вода, 8, гуарана, 123, 452, сахар", ["вода", "гуарана", "сахар"]),
+    ("витамины B6 B12, E211, цитрат натрия 3-замещенный, омега-3",
+     ["витамины b6 b12", "e211", "цитрат натрия 3-замещенный", "омега-3"]),
+])
+def test_ocr_numeric_noise(catalog_index, raw, names):
+    items = catalog_index.refine(extract(normalize(raw)))
+    assert catalog_index.merge([items]) == names
+
+
+def test_carotene_and_vitamin_aliases(catalog_index):
+    assert catalog_index.find("краситель каротина") == ("e160a", "краситель каротина", 1.0)
+    assert catalog_index.find("витамины b6 b12")[0] == "витамины"
+
+
+@pytest.mark.parametrize(("candidate", "accept"), [
+    ((20, 22, 20, 19), True),    # доля ниже, но два новых ингредиента и один неизвестный
+    ((18, 20, 18, 18), False),   # только добавился шум
+    ((2, 2, 2, 2), False),       # потеря большей части состава
+    ((20, 22, 18, 17), False),   # повторы
+    ((20, 25, 20, 19), False),   # слишком много новых неизвестных
+    ((18, 19, 18, 18), True),    # стало больше точных совпадений
+    ((18, 19, 18, 17), False),   # изменений нет
+    ((18, 18, 18, 17), True),    # убрали шум
+])
+def test_llm_selection(candidate, accept):
+    original = matcher.CompositionQuality(18, 19, 18, 17)
+    assert matcher.CompositionQuality(*candidate).improves_on(original) is accept
+
+
+def test_llm_quality_counts_aliases_once(catalog_index):
+    quality = matcher.CompositionQuality.measure(catalog_index, [
+        "краситель каротина", "e160a", "витамины b6 b12", "жспота"])
+    assert quality == matcher.CompositionQuality(3, 4, 2, 1)
+
+
+def test_llm_detects_missing_names_even_if_every_parsed_item_is_known(catalog_index):
+    raw = "Вода, сахар, соль, (добавки}' ТАУРИН; ВИТАМИНЫ (36,B7] ЭКСТРАКТ КОРНЯ ЖЕНЬШЕНЯ, кофеин"
+    names = ["вода", "сахар", "соль", "витамины", "кофеин"]
+    before = matcher.CompositionQuality.measure(catalog_index, names, [raw, raw])
+    assert before.coverage == 5 / 7
+    after = matcher.CompositionQuality.measure(catalog_index, names + ["таурин", "женьшень"], [raw])
+    assert after.coverage == 1
+    assert after.improves_on(before)
+
+
+@pytest.mark.parametrize("heading", ["Пищевая", "Пищевая ценность", "Пищевая и энергетическая ценность"])
+def test_nutrition_heading_after_ingredients(heading):
+    text = f"Состав: вода, соль пищевая, пищевая сода, сахар. {heading} на 100 г: жиры, белки"
+    assert extract(normalize(text)) == [(n, None) for n in ("вода", "соль пищевая", "пищевая сода", "сахар")]
+
+
+def test_fructose_is_separate_from_plants_and_syrups(catalog_index):
+    idx = catalog_index
+    assert idx.find("фруктоза")[0] == "фруктоза"
+    assert idx.find("сироп агавы")[0] == "сироп агавы"
+    assert idx.find("мальтоза")[0] == "мальтоза"
+    for word in ("авава", "агава", "топинамбур"):
+        assert idx.find(word) is None
+        assert idx.refine([(word, None)]) == [(word, None)]
+
+
 @pytest.fixture
 def index():
     return matcher.Index(

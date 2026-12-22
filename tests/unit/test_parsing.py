@@ -5,6 +5,15 @@ from app.pipeline import extract, normalize
 from support import srs
 
 
+def test_ocr_drink_label_slips():
+    text = ("Напиток пастеризованный: (QGTAB; ВОДА; ЛИМОННАЯ 'КИСЛОТ; "
+            "ОРТО-ФОСФАТ КАЛИЯ 1-ЗАМЕЩЕННЫЙ; АСКОРБИНОВАЯ ЖСПОТА")
+    assert [n for n, _ in extract(normalize(text))] == [
+        "вода", "лимонная кислота", "ортофосфат калия 1-замещенный", "аскорбиновая кислота"]
+    assert normalize("аскорбиновая жспота", ocr=False) == "аскорбиновая жспота"
+    assert normalize("смесь органических кислот") == "смесь органических кислот"
+
+
 @srs("FR-044")
 @pytest.mark.parametrize(
     "text, expected",
