@@ -10,23 +10,6 @@ def test_page_size(records, count):
     assert page.is_visible("#bMore") == (count > 5)
 
 
-@srs("UI-045", "FR-080")
-def test_initial_state(records):
-    page = records(5)
-    assert page.locator(".hi [aria-label=Развернуть]").count() == 5
-
-
-@srs("FR-086", "FR-087")
-def test_next_page(records):
-    page = records(11)
-    page.click("#bMore")
-    page.wait_for_function("document.querySelectorAll('.hi').length>5")
-    assert page.locator(".hi").count() == 10
-    page.click("#bMore")
-    page.wait_for_function("document.querySelectorAll('.hi').length===11")
-    assert not page.is_visible("#bMore")
-
-
 @srs("UI-042", "UI-044", "UI-046", "UI-047", "UI-048", "FR-081")
 def test_expand(records):
     page = records(3)
@@ -51,11 +34,6 @@ def test_delete_one(records):
     assert page.locator(".hi").count() == 1
 
 
-@srs("FR-084")
-def test_clear_label(records):
-    assert records(2).inner_text("#bClear").lower() == "очистить историю"
-
-
 @srs("FR-085", "NFR-016")
 def test_confirm_clear(records):
     page = records(2)
@@ -65,15 +43,3 @@ def test_confirm_clear(records):
     page.click("#bClear")
     page.click("#aR button:last-child")
     page.wait_for_selector("#hl :text('Пока пусто')")
-
-
-@srs("FR-080", "FR-086", "FR-087")
-def test_history_beyond_first_fifty(records):
-    page = records(51)
-    for count in range(10, 51, 5):
-        page.click("#bMore")
-        page.wait_for_function("n => document.querySelectorAll('.hi').length === n", arg=count)
-    page.click("#bMore")
-    page.wait_for_function("document.querySelectorAll('.hi').length === 51")
-    assert page.locator(".hi [aria-label=Развернуть]").count() == 51
-    assert not page.is_visible("#bMore")

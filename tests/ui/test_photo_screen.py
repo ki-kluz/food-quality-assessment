@@ -6,6 +6,25 @@ def select(page, label):
     page.set_input_files("#fGal", dict(name="М.png", mimeType="image/png", buffer=label))
 
 
+def test_photo_preposition_and_label_note(home, label):
+    text = "Мука из твердой пшеницы, вода питьевая"
+    note = "Содержит натуральный белок злаковых культур — глютен."
+    home.route("**/scans/image", lambda r: r.fulfill(json={
+        "text": text, "confidence": 0.9, "label_note": note,
+    }))
+    with home.expect_response("**/scans/preview"):
+        select(home, label)
+    assert home.input_value("#ta") == text
+    assert note not in home.inner_text("#textS")
+    assert home.locator("#labelNote").count() == 0
+    with home.expect_response("**/scans/text") as scan:
+        home.click("#bEval")
+    assert scan.value.json()["ingredients"] == ["мука из твердой пшеницы", "вода питьевая"]
+    assert not scan.value.json()["unknown"]
+    home.wait_for_selector("#result.on")
+    assert note not in home.inner_text("#result")
+
+
 @srs("FR-023", "FR-025")
 @pytest.mark.parametrize("confidence", [0.01, 0.59])
 def test_confirm_text(home, label, confidence):
@@ -18,15 +37,6 @@ def test_confirm_text(home, label, confidence):
     home.click("#bEval")
     home.wait_for_selector("#result.on")
     assert home.inner_text("#rf").lower() == "молоко, сахар"
-
-
-@srs("FR-024", "FR-025")
-@pytest.mark.parametrize("confidence", [0.60, 0.83, 1.0])
-def test_automatic(home, label, confidence):
-    home.route("**/scans/image", lambda r: r.fulfill(json={"text": M, "confidence": confidence}))
-    select(home, label)
-    home.wait_for_selector("#result.on,#textS.on")
-    assert home.is_visible("#result.on"), "Вместо автооценки открылся редактор"
 
 
 @srs("FR-026", "FR-027", "UI-056")

@@ -38,6 +38,11 @@ h1{margin:0;text-align:center;font:700 58px/1 Caveat,cursive}
 /* ввод / фото */
 .ed{min-height:330px;display:flex;flex-direction:column}.ed:focus-within::before{border-color:var(--green)}
 .edi{display:grid;flex:1}
+#inputHint{
+  padding:14px 16px 14px 58px;
+  background:#fff url("../assets/icons/warn.png") 12px center/36px auto no-repeat;
+  font:inherit;
+}
 .hl,.edi textarea{grid-area:1/1;font:inherit;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;padding:0;margin:0;border:0;min-height:260px;border-radius:0;background:transparent}
 .edi textarea{color:transparent;caret-color:var(--ink);resize:none;overflow:hidden;outline:0}
 .edi textarea::placeholder{color:var(--ph)}.hl{pointer-events:none}.u{color:var(--or)}
@@ -77,6 +82,20 @@ ol{margin:0;padding-left:22px}
 .sc h2{margin:0;font:500 30px/1.05 Caveat,cursive;text-transform:uppercase;padding-right:56px}
 .sx{position:absolute;top:18px;right:18px;z-index:2}.sx .i{height:36px}
 .sub{margin:0}.sbody{overflow:auto;display:flex;flex-direction:column;gap:12px;padding:3px}
+#mHow .sc{padding:18px clamp(18px,8vw,34px) 22px;gap:6px}
+#mHow h2{font-size:clamp(23px,7vw,27px);line-height:1.12;padding-right:34px}
+#mHow h3{margin:0;font:700 24px/1.1 Caveat,cursive}
+#mHow .sbody{gap:10px;font-size:15px;line-height:1.25}
+#mHow .rating-scale{margin-top:18px}
+#mHow ul{list-style:none;padding:0;margin:6px 0 0}
+#mHow li{display:grid;grid-template-columns:12px 66px 1fr;align-items:center;gap:9px;margin:6px 0}
+#mHow li::before{content:"";width:12px;height:12px;border-radius:50%;background:#6ba51b}
+#mHow li:nth-child(2)::before{background:#e8a63a}
+#mHow li:nth-child(3)::before{background:#d9534f}
+#mHow table{font-size:14px;margin-top:-4px}
+#mHow :is(td,th){padding:5px 2px}
+#mHow :is(td,th):not(:first-child){white-space:nowrap;text-align:center;padding-inline:5px}
+#mHow td:first-child{overflow-wrap:anywhere}
 .sbody .card{padding:14px 16px}.sbody li{margin:3px 0}
 .sbody .card:not(.open) ol{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .sbody .warn{display:flex;gap:12px;align-items:center}.warn .i{height:44px;flex:none}

@@ -25,10 +25,119 @@ ING.forEach(r => [r.n, ...r.a].forEach(a => {
   const key = [...t].sort().join("|"); if (!EQ.has(key)) EQ.set(key, r);
   AL.push([new Set(t), r]);
 }));
-function findIng(name){
-  const n = nrm(name); if (EXACT.has(n)) return EXACT.get(n);
+const vocab = new Set([...EXACT.keys()].flatMap(k=>k.split(/[\s\-/]+/)));
+const maxWords = Math.max(...[...EXACT.keys()].map(k=>k.split(" ").length));
+function repairWord(w){
+  if(!/^[а-я]+$/.test(w) || vocab.has(w)) return w;
+  for(let i=w.length-1;i>0 && w[i]===w[i-1];i--){
+    if(vocab.has(w.slice(0,i))) return w.slice(0,i);
+  }
+  return w;
+}
+function repairIngredient(name){
+  const raw = nrm(name); if (EXACT.has(raw)) return raw;
+  return raw.split(" ").map(repairWord).join(" ");
+}
+// Защищаем начала составных названий, например «натриевая соль».
+const compoundNames=[...EXACT.keys()].filter(name=>name.includes(" "));
+const phraseStarts=new Set();
+for(const name of EXACT.keys()){
+  const parts=name.split(" ");
+  for(let n=2;n<parts.length;n++) phraseStarts.add(parts.slice(0,n).join(" "));
+}
+// Сначала ищем полное название, затем допускаем до трёх определений перед ним.
+function* ingredientStarts(words, start){
+  yield start;
+  for(let i=start;i<start+3 && i+1<words.length;i++){
+    if(!/^[а-я-]{2,}(?:ый|ий|ой|ая|яя|ое|ее|ые|ие)$/.test(words[i]) || EXACT.has(words[i])) break;
+    yield i+1;
+  }
+}
+// Предлог и зависимое слово относятся к предыдущему ингредиенту.
+function withComplement(words,end){
+  if(!/^(из|с|со|без)$/.test(words[end])) return end;
+  let j=end+1;
+  while(j+1<words.length && /(?:ой|ей|ых|их|ого|его|ым|им|ыми|ими)$/.test(words[j])) j++;
+  return Math.min(j+1,words.length);
+}
+function ingredientEnd(words, start){
+  if(/^витамины?$/.test(words[start])){
+    let end=start+1;
+    while(end<words.length && vitaminToken.test(words[end])) end++;
+    if(end>start+1) return end;
+  }
+  for(const head of ingredientStarts(words,start)){
+    for(let end=Math.min(words.length,head+maxWords);end>head;end--){
+      const name=words.slice(head,end).join(" ");
+      if(EXACT.has(name)||phraseStarts.has(name)) return withComplement(words,end);
+    }
+  }
+  return start;
+}
+function ingredientBoundaries(words, typing){
+  // Не ставим запятую в ещё не дописанном названии, например «соль мор…».
+
+  const boundaries=new Set();
+  let unknown=false;
+  for(let i=0;i<words.length;){
+    let end=ingredientEnd(words,i);
+    if(typing && end===words.length-1 && words[end]==="и") end=words.length;
+    if(typing && i+1<words.length && end<words.length && words.length-i<=maxWords){
+      const tail=words.slice(i).join(" ");
+      if(compoundNames.some(name=>name.startsWith(tail))) end=words.length;
+    }
+    const found=end>i;
+    if(i && (found||!unknown)) boundaries.add(i);
+    unknown=!found;
+    i=found?end:i+1;
+  }
+  return boundaries;
+}
+function editorEdits(text, typing=false){
+  const edits=[];
+  // В составах с уточнениями полагаемся на исходные разделители.
+  const structured=/[()«»„“”"']|\s[-–—−]\s/u.test(text);
+  for(const chunk of text.matchAll(/[^,;():]+/g)){
+    const tokens=[...chunk[0].replace(/\.+\s*$/u,"").matchAll(/\S+/g)];
+    const words=tokens.map(t=>repairWord(nrm(t[0])));
+    const boundaries=structured ? new Set() : ingredientBoundaries(words, typing && chunk.index+chunk[0].length===text.length);
+    tokens.forEach((token,i)=>{
+      const start=chunk.index+token.index, end=start+token[0].length;
+      if(boundaries.has(i)){
+        const prev=tokens[i-1];
+        edits.push([chunk.index+prev.index+prev[0].length,start,", "]);
+      }
+      if(words[i].length<token[0].length) edits.push([start+words[i].length,end,""]);
+    });
+  }
+  return edits;
+}
+function correctEditor(typing=false){
+  const ta=$("#ta");
+  for(const m of [...ta.value.matchAll(vitaminList)].reverse()){
+    const value=groupVitamins(m[1],m[2]||m[3],ta.value.slice(m.index+m[0].length));
+    if(value!==m[0] && ta.value.length+value.length-m[0].length<=ta.maxLength)
+      ta.setRangeText(value,m.index,m.index+m[0].length,"preserve");
+  }
+  const edits=editorEdits(ta.value, typing);
+  if(ta.value.length+edits.reduce((n,[a,b,s])=>n+s.length-(b-a),0)>ta.maxLength) return;
+  for(const [a,b,s] of edits.reverse()) ta.setRangeText(s,a,b,"preserve");
+}
+function findIng(n){
+  if (EXACT.has(n)) return EXACT.get(n);
+  if(vitaminGroup.test(n)) return EXACT.get("витамины");
+  if (n==="натриевая соль") return null;
+  const head=n.split(/ (?:из|с|со|без) /,1)[0];
+  if(head!==n && EXACT.has(head)) return EXACT.get(head);
   const t = toks(n); if (!t.length) return null;
   const key = [...t].sort().join("|"); if (EQ.has(key)) return EQ.get(key);
+  const words=n.split(" ");
+  for(const head of ingredientStarts(words,0)){
+    if(!head) continue;
+    const base=words.slice(head).join(" ");
+    if(base==="натриевая соль") return null;
+    if(EXACT.has(base)) return EXACT.get(base);
+  }
   let best = null, bk = null;
   for (const [at, r] of AL) {
     if (at.size > t.length || ![...at].every(x => t.includes(x))) continue;
@@ -41,10 +150,16 @@ function findIng(name){
 
 /* ===== Нормализация, разбор, сопоставление (FR-030…FR-057) ===== */
 function normalize(t){
-  t = t.toLowerCase().replace(/ё/g,"е").replace(/(^|[^a-zа-я0-9])[eе]\s?-?(\d{3,4})([a-dавс]?)(?![a-zа-я0-9])/g,(m,p,d,l)=>p+"e"+d+({"а":"a","в":"b","с":"c"}[l]||l));
+  t = t.toLowerCase().replace(/ё/g,"е").replace(/(^|[^a-zа-я0-9])[eе]\s?-?(\d{3,4})([a-dавсд]?)(?![a-zа-я0-9])/g,(m,p,d,l)=>p+"e"+d+({"а":"a","в":"b","с":"c","д":"d"}[l]||l));
   const m = t.match(/(^|[^а-яa-z])(?:состав|ингредиенты)(?: продукта)?\s*:?\s*/); if (m) t = t.slice(m.index + m[0].length);
-  const end = ["пищевая ценность","энергетическая ценность","изготовитель","производитель","срок годности","условия хранения","не рекомендуется","рекомендуемое суточное","хранить","масса нетто","дата изготовления","дата производства","калорийность"];
+  const end = ["пищевая ценность","пищевая и энергетическая ценность","энергетическая ценность","изготовитель","производитель","срок годности","условия хранения","не рекомендуется","рекомендуемое суточное","хранить","масса нетто","дата изготовления","дата производства","калорийность"];
   end.forEach(e => { const i = t.indexOf(e); if (i > -1) t = t.slice(0,i); });
+  for(const m of t.matchAll(/(?<![а-яa-z])пищевая(?![а-яa-z]|\s+(?:соль|сода|добавка|кислота|клетчатка|йодированная|каменная|выварочная|поваренная)(?![а-я]))/gu)){
+    if(/(?:соль|сода|кислота|клетчатка|добавка|соль поваренная)\s+$/.test(t.slice(0,m.index)) && /^\s*(?:[,;).]|$)/.test(t.slice(m.index+m[0].length))) continue;
+    t=t.slice(0,m.index); break;
+  }
+  t=t.replace(vitaminList,(all,name,inner,plain,i,s)=>groupVitamins(name,inner||plain,s.slice(i+all.length)));
+  t=t.replace(/(^|[^а-я])краситель\s*[:,]\s*(каротин[аы]?)(?![а-я])/gu,"$1краситель $2");
   const dot = t.match(/[а-яa-z]{4}\.\s+[а-яa-z]/); if (dot) t = t.slice(0, dot.index + 4);   // конец перечня: «…каротины. Натуральный кофеин…»
   t = t.replace(/;/g, ",").replace(/[}\]]/g, ")");
   return t.replace(/[^a-zа-я0-9\s,\-():]/g," ").replace(/\s+/g," ").trim();
@@ -68,13 +183,14 @@ function extract(s){
   return r;
 }
 function match(name){
-  const r = findIng(name);
-  return r ? {name, key:r.n, category:r.c, pen:r.p, weight:r.weight ?? 100} : {name, key:null, cat:null, pen:0, unknown:true};
+  const corrected = repairIngredient(name);
+  const r = findIng(corrected);
+  return r ? {name:corrected, key:r.n, category:r.c, pen:r.p, weight:r.weight ?? 100} : {name, key:null, cat:null, pen:0, unknown:true};
 }
 function evaluateLocal(text){
   PAR.clear(); const norm = normalize(text);
   if (norm.length < 3) throw new Error("short");
-  const items = extract(norm).map(match);
+  const items = extract(norm).map(match).filter(i=>EXACT.has(i.name) || PAR.has(i.name) || !orphanAdjective.test(i.name));
   const seen = new Set(), known = [];
   const span = 2 * Math.max(1, items.length - 1);
   let numerator = 0;
@@ -86,8 +202,8 @@ function evaluateLocal(text){
     item.pen = charge / (100 * span);
     known.push(item);
   });
-  if(!known.length) throw new Error("none");
-  const score = Math.max(0, Math.round(100 - numerator / (100 * span)));
+  if(!items.length) throw new Error("none");
+  const score = known.length ? Math.max(0, Math.round(100 - numerator / (100 * span))) : 0;
   return {
     score, ingredients: items.map(i=>i.name), items,
     negatives: known.filter(i=>i.pen>0).sort((a,b)=>b.pen-a.pen).slice(0,3),
@@ -118,17 +234,83 @@ function alertBox(title, body, btns){
   btns.forEach(([label,fn])=>{ const b=document.createElement("button"); b.className="pill"; b.textContent=label; b.onclick=()=>{ $("#mAlert").classList.remove("on"); fn&&fn(); }; r.appendChild(b); });
   $("#mAlert").classList.add("on");
 }
-const toText=()=>{$("#edh").hidden=true; $("#ta").value=""; $("#bEval").disabled=true; refresh(); go("textS")}, toHome=()=>go("home");
+const toText=()=>{$("#edh").hidden=true; $("#ta").value=""; updateEditor(); go("textS")}, toHome=()=>go("home");
 const retryBtns=[["Ввести текст",toText],["Сделать фото",()=>$("#fCam").click()]];
 
 /* ===== Ввод ===== */
 $("#bText").onclick=toText; $("#bText").onkeydown=e=>{if(e.key==="Enter")toText()};
 $("#bGal").onclick=()=>$("#fGal").click(); $("#bCam").onclick=()=>$("#fCam").click();
 $("#toHist").onclick=()=>{renderHist(true);go("hist")};
-$("#ta").oninput=e=>{$("#bEval").disabled=!e.target.value.trim(); refresh()};
+const invalidChar=/[^a-zA-ZА-Яа-яЁё0-9\s,;:.()\[\]/%+–—−‑«»„“”"'-]/u;
+const alphabetHint="Уберите недопустимые символы.";
+// Те же обозначения, что в app/main.py. B8 есть в справочнике FoodQA.
+const numberedVitamin="[bв](?:1|2|3|5|6|7|8|9|12)|[dд][23]|[kк][12]";
+const vitaminLetter="[abcdehkавсденк]|pp|рр";
+const vitaminCode=`(?:${numberedVitamin}|${vitaminLetter})(?![\\p{L}\\p{N}_])`;
+const vitaminCodes=String.raw`${vitaminCode}(?:[\s,;/]+${vitaminCode})*`;
+const vitaminList=new RegExp(String.raw`(?<![\p{L}\p{N}_])(витамины?)(?![\p{L}\p{N}_])[\s,:;]*(?:\(\s*(${vitaminCodes})\s*\)|(${vitaminCodes}))`,"giu");
+const vitaminToken=new RegExp(`^${vitaminCode}$`,"iu");
+const vitaminGroup=new RegExp(`^витамины? (?:${vitaminCodes})$`,"iu");
+const orphanAdjective=/^(?!(?:магний|кремний|алюминий|настой|мороженое|сурими)$)[а-я-]{3,}(?:ый|ский|ний|чий|ной|вой|той|ая|яя|ое|ее|ые|ие|ых|их|ого|его|ыми|ими)$/u;
+function groupVitamins(name,codes,tail){
+  return name+" "+codes.replace(/[\s,;/]+/g," ")+(/^\s+[a-zа-яё]/iu.test(tail)?",":"");
+}
+const codePattern=new RegExp(String.raw`(^|[^\p{L}\p{N}_])(?:[eе]\s?-?[0-9]{3,4}[a-dавсд]?|${numberedVitamin})(?![\p{L}\p{N}_])`,"giu");
+const vitamins=new RegExp(String.raw`(^|[^\p{L}\p{N}_])витамин(?:ы|а|ов)?(?:[\s,:;/(-]+(?:${vitaminLetter}|${numberedVitamin})(?![\p{L}\p{N}_]))+`,"giu");
+const badVitamin=new RegExp(String.raw`(^|[^\p{L}\p{N}_])(?:${vitaminLetter})[0-9]+(?![\p{L}\p{N}_])`,"iu");
+function russianCodes(text){
+  return text.replace(/(^|[^\p{L}\p{N}_])[eе](\s?-?[0-9]{3,4})([a-dавсд]?)(?![\p{L}\p{N}_])/giu,
+    (_,prefix,num,suffix)=>prefix+"Е"+num+({a:"а",b:"в",c:"с",d:"д"}[suffix.toLowerCase()]||suffix));
+}
+function inputError(text){
+  if(invalidChar.test(text)) return alphabetHint;
+  const check=text.replace(vitamins,"$1 Е ").replace(codePattern,"$1 Е ");
+  if(badVitamin.test(check)) return "Проверьте обозначение витамина. Например, B12, D3 или K2.";
+  const words=check.match(/[a-zA-Zа-яА-ЯёЁ0-9]+(?:[-‑–][a-zA-Zа-яА-ЯёЁ0-9]+)*/g)||[];
+  if(words.some(w=>/[a-zA-Z]/.test(w) && !/[А-Яа-яЁё]/.test(w)))
+    return "Напишите английские слова по-русски. Допустимы витамин C, B12 и E211.";
+  return /[А-Яа-яЁё]/.test(check) ? "" : "Введите названия ингредиентов.";
+}
+function updateEditor(blocked=false){
+  const ta=$("#ta"), hint=$("#inputHint"), error=inputError(ta.value);
+  $("#bEval").disabled=!!error;
+  hint.textContent=blocked ? alphabetHint : ta.value.trim() ? error : "";
+  hint.hidden=!hint.textContent;
+  refresh();
+}
+let previousText="", previousStart=0, previousEnd=0;
+const editor=$("#ta");
+editor.onbeforeinput=e=>{
+  if(e.isComposing) return;
+  previousText=editor.value;
+  previousStart=editor.selectionStart;
+  previousEnd=editor.selectionEnd;
+};
+function acceptEdit(){
+  const value=russianCodes(editor.value);
+  // Отклоняем всю некорректную вставку, чтобы не потерять часть состава незаметно.
+  const rejected=invalidChar.test(value) && !invalidChar.test(previousText);
+  if(rejected){
+    editor.value=previousText;
+    editor.setSelectionRange(previousStart,previousEnd);
+  }else if(value!==editor.value){
+    const {selectionStart,selectionEnd}=editor;
+    editor.value=value;
+    editor.setSelectionRange(selectionStart,selectionEnd);
+  }
+  updateEditor(rejected);
+}
+editor.oninput=e=>{
+  if(e.isComposing){clearTimeout(pt);$("#bEval").disabled=true;paint();return;}
+  acceptEdit();
+};
+editor.oncompositionend=acceptEdit;
 let flagged=[], pt;
 function paint(){ let h=esc($("#ta").value); flagged.forEach(f=>{ const re=new RegExp(esc(f).replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/[её]/g,"[её]"),"gi"); h=h.replace(re,m=>`<span class="u">${m}</span>`)}); $("#hl2").innerHTML=h+"\n"; }
-function refresh(){ paint(); clearTimeout(pt); pt=setTimeout(async()=>{ const t=$("#ta").value;
+function refresh(){
+  clearTimeout(pt);
+  if(inputError(editor.value)){flagged=[];paint();return;}
+  paint(); pt=setTimeout(async()=>{ correctEditor(true); paint(); const t=$("#ta").value;
   try{ flagged = t.trim().length<3 ? [] : API_BASE ? (await (await fetch(API_BASE+"/api/v1/scans/preview",{method:"POST",headers:H,body:JSON.stringify({text:t})})).json()).flagged : evaluateLocal(t).negatives.map(i=>i.name); }catch(e){flagged=[]}
   paint(); },450); }
 document.addEventListener("click",e=>{const b=e.target.closest(".xr"); if(b)b.closest(".card").classList.toggle("open")});
@@ -154,15 +336,10 @@ async function shrink(f,max=2000){
     const fd=new FormData(); fd.append("image",await shrink(f),"photo.jpg");
     const {"Content-Type":_,...HF}=H; const r=await fetch(API_BASE+"/api/v1/scans/image",{method:"POST",headers:HF,body:fd});
     if(!r.ok){ console.warn("scan/image",r.status,await r.text().catch(()=>"")); throw 0; } const d=await r.json();
-    if(cur!=="photoS") return;
-    if(!d.text || !(d.confidence>0 && d.confidence<=1)) throw 0;
-    $("#ta").value=d.text; $("#bEval").disabled=false; $("#edh").hidden=false; refresh();
-    if(d.confidence>=0.6) {
-      await evaluate(d.text);
-    } else {
-      go("textS",true);
-      alertBox("Проверьте текст","Исправьте ошибки распознавания и нажмите «Оценка».",[["Понятно"]]);
-    }
+    if(!d.text || d.confidence===0) throw 0;
+    editor.value=russianCodes(d.text); $("#edh").hidden=false; updateEditor(); go("textS",true);
+    // Оценку сами не запускаем: человек сначала проверяет распознанный текст и жмёт «Оценка».
+    if(d.confidence<0.6 || d.ai_cleaned) alertBox("Проверьте текст","Мы не уверены в распознавании. Исправьте текст при необходимости и нажмите «Оценка».",[["Понятно"]]);
   }catch(e){ alertBox("Фото не удалось проанализировать. Переснять?","",retryBtns); }
 });
 
@@ -175,39 +352,35 @@ async function evaluate(text){
     if(API_BASE){ const r=await fetch(API_BASE+"/api/v1/scans/text",{method:"POST",headers:H,body:JSON.stringify({text})}); if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||"x")} res=await r.json(); res.positives=res.positives||[]; res.negatives=res.negatives||[]; res.unknown=res.unknown||[]; res.unknownShare=res.unknownShare||0; }
     else { await new Promise(r=>setTimeout(r,500)); res=evaluateLocal(text); }
     last=res; save(res); showResult(res);
-    if(res.unknownShare>0.3) alertBox("Состав распознан частично",
-      "Более 30% ингредиентов неизвестны. Для более точной оценки переснимите фото или введите состав вручную.",
-      [["Исправить",()=>go("textS",true)],["Переснять",()=>$("#fCam").click()],["Закрыть"]]);
+    if(isRated(res)&&res.unknownShare>0.3) alertBox("Низкая достоверность оценки","Не удалось распознать более 30% ингредиентов. Итоговая оценка может быть неточной.",[["Понятно"]]);
   }catch(e){
     const msg = e&&e.message&&e.message!=="x" ? (e.message==="none"?"Состав не распознан. Проверьте текст или введите его заново.":e.message) : "Не удалось связаться с сервером. Проверьте интернет и повторите.";
-    if(cur==="photoS") go("textS",true);
     alertBox("Не получилось оценить", msg, [["Понятно"]]);
   }finally{ $("#mLoad").classList.remove("on") }
 }
-$("#bEval").onclick=()=>evaluate($("#ta").value);
+$("#bEval").onclick=()=>{
+  if(inputError(editor.value)){updateEditor();return;}
+  correctEditor(); paint(); evaluate(editor.value);
+};
 
-const lvl=s=>s>=80?["высокая оценка","#5a9a1a"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
+const lvl=s=>s>=80?["отличный состав!","#5a9a1a"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
 const isRated=r=>r.rated!==undefined?r.rated:(r.unknownShare||0)<0.5;      // «много неизвестного» = оценку ставить нельзя (порог 0.5 — как UNRATED_SHARE на сервере)
 const GRAY="#9aa5ad", STRIPES="repeating-linear-gradient(45deg,#c5ccd1 0 8px,#dfe3e6 8px 16px)";
 const hs=h=>(h.rated!==undefined?h.rated:isRated(h.r||{}))?[lvl(h.score)[1],h.score+" / 100"]:[GRAY,"невозможно оценить"];
-const li=(a,details=false)=>a.length?"<ol>"+a.map(i=>{
-  const category = details && (i.category || i.cat);
-  return `<li>${esc(cap(i.name))}${category ? " — "+esc(category) : ""}.</li>`;
-}).join("")+"</ol>":"Отсутствуют";
+const li=a=>a.length?"<ol>"+a.map(i=>`<li>${esc(cap(i.name))}.</li>`).join("")+"</ol>":"Отсутствуют";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])), cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 function showResult(r){
   const ok=isRated(r), part=ok&&(r.unknownShare||0)>0.3;
   let [l,c]=lvl(r.score);
-  if(!ok) l=(r.unknownShare||0)>=0.999?"невозможно оценить — ни один ингредиент не найден в справочнике":"невозможно оценить — не менее половины ингредиентов нет в справочнике";
-  else if(part){ l+=", но оценка приблизительная: часть состава не распознана"; }
+  if(!ok) l=(r.unknownShare||0)>=0.999?"невозможно оценить — ни один ингредиент не найден в справочнике":"невозможно оценить — больше половины ингредиентов нет в справочнике";
+  else if(part){ l+=(l.endsWith("!") ? " Но" : ", но")+" оценка приблизительная: часть состава не распознана"; }
   const col=ok?c:GRAY;
   $("#rs").textContent=ok?r.score+"/100":"—"; $("#rs").style.color=col;
   $("#rb").style.width=ok?r.score+"%":"100%"; $("#rb").style.background=ok?c:STRIPES;
   $("#bAI").style.display=ok?"":"none";                      // объяснять нечего, если оценки нет
-  $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=r.negatives.length?"<b>Оценка снижена:</b>"+li(r.negatives,true):"Отсутствуют";
+  $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=li(r.negatives);
   $("#ru").textContent=r.unknown.length?r.unknown.join(", "):"Отсутствуют"; $("#rf").textContent=cap(r.full||r.raw||r.ingredients.join(", "));
-  if(cur==="photoS") stack.push("textS");
-  go("result",cur==="photoS");
+  go("result");
 }
 $("#bHow").onclick=async()=>{
   let rows=Object.entries(CATS).map(([category,v])=>({category,min:Math.min(...v),max:Math.max(...v),weight:100}));
@@ -220,7 +393,7 @@ $("#bHow").onclick=async()=>{
       return alertBox("Правила недоступны","Попробуйте открыть таблицу позже.",[["Понятно"]]);
     }
   }
-  $("#tbl").innerHTML="<tr><th>Категория</th><th>Вес, %</th><th>Базовый штраф</th></tr>"+
+  $("#tbl").innerHTML="<tr><th>Категория</th><th>Вес, %</th><th>Штраф</th></tr>"+
     rows.map(i=>`<tr><td>${esc(i.category)}</td><td>${esc(i.weight)}</td><td>${esc(i.min)}–${esc(i.max)}</td></tr>`).join("");
   $("#mHow").classList.add("on");
 };
@@ -242,73 +415,29 @@ async function explain(){
 $("#bAI").onclick=explain;
 
 /* ===== История (сервер; без API_BASE — localStorage) ===== */
-const KEY="foodqa_hist"; const pageSize=5, expanded=new Set();
-let records=[], hasMore=false, historyRequest=0;
+const KEY="foodqa_hist"; let shown=5, open=new Set();
 const lload=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){return[]}};
 const store=a=>{try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}};
-function save(r){ if(API_BASE)return; const a=lload(); a.unshift({ts:r.ts,score:r.score,list:r.raw||r.ingredients.join(", "),r}); store(a); }
-async function hload(offset){
-  if(!API_BASE) return lload().slice(offset,offset+pageSize+1);
-  const r=await fetch(API_BASE+`/api/v1/history?limit=${pageSize+1}&offset=${offset}`,{headers:H});
-  if(!r.ok) throw new Error();
-  return (await r.json()).items;
-}
-async function hdel(h){
-  if(!API_BASE) store(lload().filter(x=>x.ts!==h.ts));
-  else if(!(await fetch(API_BASE+"/api/v1/history/"+h.id,{method:"DELETE",headers:H})).ok)
-    throw new Error();
-}
+function save(r){ if(API_BASE || r.unknownShare===1)return; const a=lload(); a.unshift({ts:r.ts,score:r.score,list:r.raw||r.ingredients.join(", "),r}); store(a); }
+async function hload(){ if(!API_BASE)return lload(); const r=await fetch(API_BASE+"/api/v1/history?limit=50",{headers:H}); if(!r.ok)throw 0; return (await r.json()).items; }
+async function hdel(h){ if(API_BASE)await fetch(API_BASE+"/api/v1/history/"+h.id,{method:"DELETE",headers:H}); else store(lload().filter(x=>x.ts!==h.ts)); }
 async function hopen(h){ try{ if(API_BASE){const r=await fetch(API_BASE+"/api/v1/history/"+h.id,{headers:H}); if(!r.ok)throw 0; last=await r.json();} else last=h.r; showResult(last); }catch(e){alertBox("Не получилось открыть","Повторите попытку позже.",[["Понятно"]])} }
 const fmt=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0");return `${p(d.getDate())}.${p(d.getMonth()+1)}.${d.getFullYear()} (${p(d.getHours())}:${p(d.getMinutes())})`};
-async function renderHist(reset=false){
-  const request=++historyRequest;
-  const more=$("#bMore");
-  more.disabled=true;
-  if(reset){ records=[]; expanded.clear(); more.style.display="none"; $("#hl").textContent="Загружаем…"; }
-  try{
-    const page=await hload(records.length);
-    if(request!==historyRequest) return;
-    hasMore=page.length>pageSize;
-    records.push(...page.slice(0,pageSize));
-    drawHistory();
-  }catch(e){
-    if(request===historyRequest) alertBox("Не удалось загрузить историю","",[["Повторить",()=>renderHist(reset)],["Закрыть"]]);
-  }finally{
-    if(request===historyRequest) more.disabled=false;
-  }
-}
-function drawHistory(){
-  const key=h=>h.id||h.ts;
-  const el=$("#hl");
-  el.innerHTML=records.length?"":'<div class="card">Пока пусто. Проверьте состав — результат появится здесь.</div>';
-  records.forEach(h=>{
-    const o=expanded.has(key(h)), d=document.createElement("div"); d.className="card hi";
+async function renderHist(reset){
+  if(reset){shown=5;open=new Set()}
+  let a=[]; try{a=await hload()}catch(e){ $("#hl").innerHTML='<div class="card">Не удалось загрузить историю. Повторите позже.</div>'; return; }
+  const key=h=>h.id||h.ts; if(reset&&a[0])open.add(key(a[0]));
+  const el=$("#hl"); el.innerHTML=a.length?"":'<div class="card">Пока пусто. Проверьте состав — результат появится здесь.</div>';
+  const vis=a.slice(0,Math.min(shown,8));
+  vis.forEach(h=>{
+    const o=open.has(key(h)), d=document.createElement("div"); d.className="card hi";
     d.innerHTML=`<div class="h"><span><b>Дата:</b> ${fmt(h.ts)}</span><span><button class="ci ex" aria-label="${o?"Свернуть":"Развернуть"}"><img class="i" src="assets/icons/${o?"minus":"expand"}.png" alt=""></button> <button class="ci x" aria-label="Удалить"><img class="i" src="assets/icons/close-sm.png" alt=""></button></span></div>`+(o?`<div><b>Оценка:</b> <span style="color:${hs(h)[0]};font-weight:800">${hs(h)[1]}</span></div><div><b>Список ингредиентов:</b> ${esc(h.list)}</div><button class="pill sm" style="align-self:flex-start">Открыть</button>`:"");
-    d.querySelector(".ex").onclick=()=>{
-      if(o) expanded.delete(key(h)); else expanded.add(key(h));
-      drawHistory();
-    };
-    d.querySelector(".x").onclick=async()=>{
-      try{
-        await hdel(h);
-        expanded.delete(key(h));
-        records=records.filter(x=>key(x)!==key(h));
-        drawHistory();
-        if(!records.length && hasMore) await renderHist(true);
-      }catch(e){ alertBox("Не удалось удалить запись","Повторите попытку.",[["Закрыть"]]); }
-    };
+    d.querySelector(".ex").onclick=()=>{o?open.delete(key(h)):(open.size>=2&&open.delete([...open][0]),open.add(key(h)));renderHist()};
+    d.querySelector(".x").onclick=async()=>{await hdel(h);renderHist()};
     const ob=d.querySelector(".pill"); if(ob) ob.onclick=()=>hopen(h);
     el.appendChild(d);
   });
-  $("#bMore").style.display=hasMore?"":"none";
+  $("#bMore").style.display=a.length>vis.length&&shown<8?"":"none";
 }
-$("#bMore").onclick=()=>renderHist();
-$("#bClear").onclick=()=>alertBox("Вы точно хотите очистить всю историю?","",[["Нет"],["Да",async()=>{
-  if(!API_BASE) store([]);
-  else {
-    try{
-      if(!(await fetch(API_BASE+"/api/v1/history",{method:"DELETE",headers:H})).ok) throw new Error();
-    }catch(e){ return alertBox("Не удалось очистить историю","Повторите попытку.",[["Закрыть"]]); }
-  }
-  await renderHist(true);
-}]]);
+$("#bMore").onclick=()=>{shown+=5;renderHist()};
+$("#bClear").onclick=()=>alertBox("Вы точно хотите очистить всю историю?","",[["Нет"],["Да",async()=>{ if(API_BASE)await fetch(API_BASE+"/api/v1/history",{method:"DELETE",headers:H}); else store([]); renderHist(true)}]]);
