@@ -26,7 +26,6 @@ CREATE INDEX IF NOT EXISTS alias_emb_idx ON ingredient_alias USING hnsw (embeddi
 CREATE TABLE IF NOT EXISTS assessment(
   id bigserial PRIMARY KEY, user_id bigint NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
   score int NOT NULL, status varchar(16) NOT NULL, explanation text, created_at timestamptz NOT NULL DEFAULT now());
-ALTER TABLE assessment ADD COLUMN IF NOT EXISTS raw_input text;
 CREATE INDEX IF NOT EXISTS assessment_user_idx ON assessment(user_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS assessment_item(
   id bigserial PRIMARY KEY, assessment_id bigint NOT NULL REFERENCES assessment(id) ON DELETE CASCADE,
