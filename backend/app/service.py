@@ -1,12 +1,14 @@
-import asyncio, math, re
+import asyncio, re
+from datetime import datetime, timezone
 from fastapi import HTTPException
 from rapidfuzz import fuzz
 from . import pipeline as P, matcher
 from .config import SIM_THRESHOLD, UNRATED_SHARE, FUZZY_LEX_MIN
+from .scoring import Reference, calculate
 from .embed import embed, vec
 
-INFO = """SELECT i.id, i.name, i.base_penalty * COALESCE(MAX(c.weight),1) AS pen,
- COALESCE(array_agg(c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS cats
+INFO = """SELECT i.id, i.name, i.base_penalty, COALESCE(MAX(c.weight),100) AS weight,
+ COALESCE(array_agg(c.name ORDER BY c.weight DESC, c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS cats
  FROM ingredient i LEFT JOIN ingredient_category_link l ON l.ingredient_id=i.id
  LEFT JOIN ingredient_category c ON c.id=l.category_id WHERE i.id=$1 GROUP BY i.id"""
 
@@ -33,7 +35,7 @@ async def match_one(conn, name: str, fuzzy: bool = True):
         iid, alias, sim = row["ingredient_id"], row["alias_text"], float(row["sim"])
     info = await conn.fetchrow(INFO, iid)
     return {"iid": info["id"], "matched": alias, "sim": float(sim),
-            "pen": float(info["pen"]), "cats": list(info["cats"])}
+            "ref": Reference(iid, info["base_penalty"], info["weight"]), "cats": list(info["cats"])}
 
 def tree(rows) -> str:
     """Плоский список -> «молоко, наполнитель (кусочки, сахар), …» с вложенностью."""
@@ -61,40 +63,49 @@ def payload(aid, score, ts, rows, explanation=None):
             "full": tree(rows), "unknown": unknown, "unknownShare": len(unknown) / max(1, len(rows)),
             "rated": len(unknown) / max(1, len(rows)) < UNRATED_SHARE, "explanation": explanation}
 
+def structured_label(text: str) -> bool:
+    """Скобки, кавычки и тире обозначают уточнения внутри названий."""
+    return bool(re.search(r"[()«»„“”\"']|\s[-–—−]\s", text))
+
+
 async def assess(pool, uid: int, text: str) -> dict:
     if not 1 <= len(text) <= 5000:
         raise HTTPException(422, "Состав должен быть от 1 до 5000 символов. Отправьте его ещё раз.")
-    norm = P.normalize(text)
+    norm = P.normalize(text, ocr=False)
     flat = P.extract(norm) if len(norm) >= 3 else []
     if not flat:
         raise HTTPException(422, "Не удалось прочитать состав. Отправьте его ещё раз.")
     async with pool.acquire() as conn:
-        flat = (await matcher.get_index(conn)).refine(flat)
+        flat = (await matcher.get_index(conn)).refine_manual(flat, structured=structured_label(text))
         cache, items = {}, []
         for name, parent in flat:
             if name not in cache:
-                cache[name] = await match_one(conn, name)
+                cache[name] = await match_one(conn, name, fuzzy=False)
             items.append((name, parent, cache[name]))
         known = {m["iid"]: m for _, _, m in items if m}          # FR-059: уникальные
         unk = [n for n, _, m in items if not m]
         if not known and all(matcher.looks_like_gibberish(n) for n in unk):
             raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
-        # Много неизвестного (или всё неизвестно) — честную оценку поставить нельзя: сохраняем 0, клиент покажет «невозможно оценить»
+        if not known:
+            # Строим обычный результат без записи в историю. Индексы нужны только для tree().
+            rows = [{"id": pos, "parent_item_id": parent, "name": name, "ingredient_id": None}
+                    for pos, (name, parent, _) in enumerate(items)]
+            return payload(None, 0, datetime.now(timezone.utc), rows)
+
         rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
-        score = max(0, min(100, math.floor(100 - sum(m["pen"] for m in known.values()) + 0.5))) if rated else 0
+        score, charges = calculate([m["ref"] if m else None for _, _, m in items])
+        if not rated:
+            score = 0
         async with conn.transaction():
             await conn.execute("INSERT INTO users(telegram_id) VALUES($1) ON CONFLICT DO NOTHING", uid)
             a = await conn.fetchrow("INSERT INTO assessment(user_id,score,status) VALUES($1,$2,'EVALUATED') RETURNING id,created_at", uid, score)
-            ids, charged = [], set()
+            ids = []
             for pos, (name, parent, m) in enumerate(items):
-                pen = 0.0
-                if m and m["iid"] not in charged:
-                    pen = m["pen"]; charged.add(m["iid"])
                 ids.append(await conn.fetchval(
                     """INSERT INTO assessment_item(assessment_id,parent_item_id,position,name,matched_name,
                        category_names,similarity,penalty,ingredient_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
                     a["id"], ids[parent] if parent is not None else None, pos, name, m and m["matched"],
-                    m["cats"] if m else [], m and m["sim"], pen if m else None, m and m["iid"]))
+                    m["cats"] if m else [], m and m["sim"], charges[pos] if m else None, m and m["iid"]))
         return await get_result(conn, a["id"], uid)
 
 async def get_result(conn, aid: int, uid: int) -> dict:
@@ -106,12 +117,13 @@ async def get_result(conn, aid: int, uid: int) -> dict:
 
 async def flagged(pool, text: str) -> list[str]:
     """Названия ингредиентов со штрафом — для оранжевой подсветки в «Распознанном тексте»."""
-    norm = P.normalize(text[:5000]); out = []
+    norm = P.normalize(text[:5000], ocr=False); out = []
     if len(norm) < 3:
         return out
     async with pool.acquire() as conn:
-        for name, _ in (await matcher.get_index(conn)).refine(P.extract(norm)):
+        index = await matcher.get_index(conn)
+        for name, _ in index.refine_manual(P.extract(norm), structured=structured_label(text)):
             m = await match_one(conn, name, fuzzy=False)    # подсветка при наборе — без нейросети, чтобы не тормозить
-            if m and m["pen"] > 0:
+            if m and m["ref"].base > 0 and m["ref"].weight > 0:
                 out.append(name)
     return out

@@ -1,0 +1,4 @@
+.deps/
+results/
+.coverage*
+.pytest_cache/

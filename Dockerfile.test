@@ -1,0 +1,27 @@
+FROM python:3.11-slim-trixie
+
+ENV PG_BIN=/usr/lib/postgresql/17/bin \
+    CHROME_BIN=/usr/bin/chromium \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+ENV PATH="${PG_BIN}:${PATH}"
+
+RUN mkdir -p /etc/postgresql-common && \
+    echo 'create_main_cluster = false' > /etc/postgresql-common/createcluster.conf && \
+    apt-get update && apt-get install -y --no-install-recommends \
+        postgresql-17 postgresql-17-pgvector chromium fonts-liberation ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+COPY backend/requirements.txt backend/requirements.txt
+COPY tests/requirements.txt tests/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 torchvision==0.20.1 && \
+    python -m pip install -r tests/requirements.txt
+
+# initdb запускается от обычного пользователя.
+RUN useradd --create-home tester && mkdir -p /home/tester/models && chown tester:tester /home/tester/models
+USER tester
+ENV HOME=/home/tester HF_HOME=/home/tester/models/hf EASYOCR_MODULE_PATH=/home/tester/models/easyocr
+ENTRYPOINT ["python", "tests/run.py"]
+CMD ["all", "--coverage"]

@@ -5,7 +5,15 @@ CREATE TABLE IF NOT EXISTS ingredient(
   is_additive boolean NOT NULL DEFAULT false, e_number varchar(16),
   base_penalty float8 NOT NULL DEFAULT 0 CHECK (base_penalty BETWEEN 0 AND 100), description text);
 CREATE TABLE IF NOT EXISTS ingredient_category(
-  id bigserial PRIMARY KEY, name varchar(100) NOT NULL UNIQUE, weight float8 NOT NULL DEFAULT 1);
+  id bigserial PRIMARY KEY, name varchar(100) NOT NULL UNIQUE, weight float8 NOT NULL DEFAULT 100
+    CONSTRAINT ingredient_category_weight_percent CHECK (weight BETWEEN 0 AND 100));
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ingredient_category'::regclass
+                 AND conname='ingredient_category_weight_percent') THEN
+    RAISE EXCEPTION 'Legacy weights: review percentages with python -m app.migrate_weights (README)';
+  END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS ingredient_category_link(
   ingredient_id bigint REFERENCES ingredient(id) ON DELETE CASCADE,
   category_id bigint REFERENCES ingredient_category(id) ON DELETE CASCADE,
