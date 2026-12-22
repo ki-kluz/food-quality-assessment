@@ -1,21 +1,12 @@
-import asyncio, os
+import asyncio
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import CommandStart
-from app.config import BOT_TOKEN
+from app.config import BOT_TOKEN, WEBAPP_URL
 
 dp = Dispatcher()
 
-def webapp_url() -> str:
-    try:
-        for line in open("/srv/.env", encoding="utf-8"):
-            if line.startswith("WEBAPP_URL="):
-                return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return os.environ.get("WEBAPP_URL", "")
-
 def menu() -> types.MenuButtonWebApp:
-    return types.MenuButtonWebApp(text="FoodQA", web_app=types.WebAppInfo(url=webapp_url()))
+    return types.MenuButtonWebApp(text="FoodQA", web_app=types.WebAppInfo(url=WEBAPP_URL))
 
 @dp.message(CommandStart())
 async def start(m: types.Message, bot: Bot):

@@ -9,7 +9,21 @@ services:
       retries: 20
   api:
     build: {context: ., dockerfile: backend/Dockerfile}
-    env_file: .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://foodqa:foodqa@db:5432/foodqa}
+      - DEV_MODE
+      - BOT_TOKEN
+      - WEBAPP_URL
+      - ADMIN_IDS
+      - LLM_API_KEY
+      - LLM_BASE_URL
+      - LLM_MODEL
+      - LLM_CLEAN
+      - LLM_CLEAN_BELOW
+      - UNRATED_SHARE
+      - FUZZY_LEX_MIN
+      - OCR_FALLBACK
+      - OCR_TESSERACT
     depends_on:
       db: {condition: service_healthy}
     ports: ["8000:8000"]
@@ -21,9 +35,26 @@ services:
       - ./db:/srv/db                  # правки словаря: сохранить файл → python -m app.seed
   bot:
     build: {context: ., dockerfile: backend/Dockerfile}
-    env_file: .env
+    environment:
+      - BOT_TOKEN
+      - WEBAPP_URL
     command: python bot.py
     profiles: [bot]                 # необязательный: стартует только когда его вызвали явно (см. README)
     depends_on: [api]
     restart: unless-stopped
-volumes: {pgdata: {}, hfcache: {}, easyocr: {}}
+  tests:
+    profiles: [test]
+    build: {context: ., dockerfile: Dockerfile.test}
+    environment:
+      FOODQA_CATALOG_CACHE: /home/tester/models/catalog
+    shm_size: 1gb
+    networks: [testnet]
+    volumes:
+      - ./backend:/work/backend:ro
+      - ./frontend:/work/frontend:ro
+      - ./db:/work/db:ro
+      - ./tests:/work/tests:ro
+      - ./tests/results:/work/tests/results
+      - testmodels:/home/tester/models
+networks: {testnet: {}}
+volumes: {pgdata: {}, hfcache: {}, easyocr: {}, testmodels: {}}
