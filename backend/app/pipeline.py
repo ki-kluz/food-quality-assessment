@@ -8,21 +8,53 @@ END_MARKERS = [r"пищевая\s+и\s+энерг[еи]тическая(?:\s+ц�
                "противопоказан\\w*", "хранить", "масса нетто", "объем", "дата изготовления", "дата производства",
                "калорийность", "содержание кофеина",
                "все пищевые добавки", "пищевые добавки разрешены",
-               "срок годности", "изготовлено", "изготовитель", "условия хранения", "белок", "белки", "углеводы"]
+               "срок годности", "изготовлено", "изготовитель", "условия хранения",
+               # «Соевый белок» — ингредиент. «Белки — 12,5 г» — строка пищевой ценности.
+               r"(?:белок|белки|углеводы)(?=\s*[:–—-]?\s*\d+(?:[.,]\d+)?\s*(?:мг|г|g)\b)"]
 _END = re.compile(r"\b(?:" + "|".join(END_MARKERS) + r")\b")
 
 NUMBERED_VITAMIN = r"[bв](?:1|2|3|5|6|7|8|9|12)|[dд][23]|[kк][12]"
 VITAMIN_CODE = rf"(?:[abcdehkавсденк]|pp|рр|{NUMBERED_VITAMIN})\b"
-_CODES = rf"{VITAMIN_CODE}(?:[\s,;/]+{VITAMIN_CODE})*"
+_CODES = rf"{VITAMIN_CODE}(?:[\s,;/]+(?:витамины?\s+)?{VITAMIN_CODE})*"
 _VITAMINS = re.compile(rf"\b(витамины?)\b[\s,:;]*(?:\(\s*({_CODES})\s*\)|({_CODES}))")
 VITAMIN_GROUP = re.compile(rf"витамины?(?: {VITAMIN_CODE})+")
 
 
 def _group_vitamins(m: re.Match) -> str:
     """Коды относятся к витаминам, а после последнего кода может не быть запятой."""
-    codes = re.sub(r"[\s,;/]+", " ", m[2] or m[3])
+    codes = " ".join(re.findall(VITAMIN_CODE, re.sub(r"витамины?\s+", "", m[2] or m[3])))
+    name = "витамины" if " " in codes else m[1]
     separator = "," if re.match(r"\s+[a-zа-я]", m.string[m.end():]) else ""
-    return f"{m[1]} {codes}{separator}"
+    return f"{name} {codes}{separator}"
+
+_PACK_INFO = re.compile(
+    r"\b(?:контекст упаковки|описание продукта|наименование продукта|цена|стоимость|"
+    r"масса нетто|вес нетто|изготовитель|производитель|адрес производства|"
+    r"изготовлено (?:по заказу|в)|упаковано|упаковщик|импортер|импортёр)\b"
+    r"|(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:₽|руб(?:лей|ля|ль)?\b|р\.)"
+    r"|(?:^|(?<=[.!?\n]))[ \t]*\d+(?:[.,]\d+)?\s*(?:кг|г|мл|л)\b(?=\s*(?:[.]|$))", re.I
+)
+
+
+def strip_package_info(text: str) -> str:
+    """Убираем хвост этикетки, сохраняя количества внутри перечня."""
+    start = re.search(r"\b(?:[сc][оo0][сc][тt][аa][вb]|ингредиенты)\b\s*:?\s*", text, re.I)
+    offset = start.end() if start else 0
+    for m in _PACK_INFO.finditer(text, offset):
+        prefix = text[offset:m.start()].rstrip()
+        # Отдельная подпись в скобках после точки относится к упаковке целиком.
+        note = re.search(r"(?:[.!?]|\n)\s*\([^()]*$", prefix)
+        if note:
+            return text[:offset + note.start()].rstrip()
+        if prefix.endswith("(") and not m[0][0].isdigit():
+            prefix = prefix[:-1].rstrip()
+        if prefix.count("(") != prefix.count(")"):
+            continue
+        if not prefix and start:
+            continue
+        return text[:offset] + prefix.rstrip(" ,;.")
+    return text
+
 
 def separate_label_note(text: str) -> tuple[str, str]:
     """Отделяем примечание после состава, даже если OCR потерял точку перед ним."""
@@ -41,6 +73,24 @@ def separate_label_note(text: str) -> tuple[str, str]:
     return before, tail
 
 
+# Римские номера допустимы только у конкретных ингредиентов.
+_ROMAN = re.compile(
+    r"\b(?:(колер)\s*(iv|iii|ii|i|[1-4])\b"
+    r"|(пирофосфаты?|[еe]450)\s*(?:\((i{1,3}|iv|vi{0,3})\)|(i{1,3}|iv|vi{0,3})\b)"
+    r"|(мука(?: пшеничная)?(?: хлебопекарная)?)\s+(ii?|[12])\s+сорта\b)", re.I
+)
+
+
+def roman_labels(text, *, check=False):
+    def replace(m):
+        head = m[1] or m[3] or m[6]
+        code = m[2] or m[4] or m[5] or m[7]
+        if code.isdigit():
+            code = ("I", "II", "III", "IV")[int(code)-1]
+        return head + " " + ("номер" if check else code.upper()) + (" сорта" if m[6] else "")
+    return _ROMAN.sub(replace, text)
+
+
 def _fix_ocr_slips(t: str) -> str:
     """Типовые ошибки OCR, которые видны по грамматике, а не по словарю."""
     t = re.sub(r"\bqgtab\b\s*[:;]?", "состав: ", t)
@@ -52,10 +102,28 @@ def _fix_ocr_slips(t: str) -> str:
     return t
 
 
+# Раскрываем только перечисления после заголовка «масла:».
+_OIL = r"(?:пальмовое|подсолнечное|соевое|рапсовое|кукурузное|оливковое|льняное|кокосовое|горчичное|кунжутное|арахисовое)"
+_OIL_LIST = re.compile(
+    r"(^|[,;(:]\s*)(?:(?:рафинированные|дезодорированные|модифицированные|растительные)\s+)*"
+    rf"масла(?:\s+растительные)?\s*:\s*({_OIL}(?:\s*,\s*{_OIL})*)(?=\s*(?:[,;).]|$))"
+)
+
+
+def expand_oils(text):
+    return _OIL_LIST.sub(lambda m: m[1] + ", ".join(
+        "масло " + kind.strip() for kind in m[2].split(",")
+    ), text.strip())
+
+
 def normalize(text: str, *, ocr: bool = True) -> str:
-    t = text.lower().replace("ё", "е")
+    t = roman_labels(text).lower().replace("ё", "е")
+    t = re.sub(r"\b(?:масла\s+растительные|растительные\s+масла)(?:\s+(?:рафинированные|дезодорированные))*\s*,?\s+(?:в\s+т\s*\.?\s*ч\.?|в том числе)\s+гидрогенизированные\b", "растительные масла в том числе гидрогенизированные", t)
+    t = re.sub(r"\bмука пшеничная в/с\b", "мука пшеничная высшего сорта", t)
+    # OCR иногда вставляет название группы между буквой B и номером.
+    t = re.sub(r"\bвитамины?\s+[bв]витамины\s*,?\s*(12|[12356789])\b", r"витамин b\1", t)
     if ocr:
-        t = _fix_ocr_slips(_fix_scripts(t))
+        t = _fix_ocr_slips(_fix_scripts(strip_package_info(t)))
     t = re.sub(r"\b[eе]\s?-?(\d{3,4})([a-dавсд]?)\b", lambda m: "e" + m.group(1) + {"а": "a", "в": "b", "с": "c", "д": "d"}.get(m.group(2), m.group(2)), t)
     t = re.sub(r"(?<![a-zа-я])[вb]\s+т\s*[.,]\s*ч\s*\.?\s*(?:[вb8]\s+)?", " ", t)       # «(в т.ч. в гуаране)» → «(гуаране)»
     # начальный маркер; допускаем латинские «двойники» (COCTAB, cocтав) — OCR их путает постоянно
@@ -85,6 +153,7 @@ def normalize(text: str, *, ocr: bool = True) -> str:
         parts = sent.split(t)
         if len(parts) > 1:
             t = max(parts, key=lambda s: s.count(","))
+    t = expand_oils(t)
     t = t.replace(";", ",")                                      # OCR часто читает запятую как «;»
     t = t.replace("}", ")").replace("]", ")")                    # закрывающая скобка, прочитанная как } или ]
     t = _VITAMINS.sub(_group_vitamins, t)

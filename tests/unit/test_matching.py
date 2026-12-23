@@ -29,6 +29,8 @@ def catalog_index():
 
 @pytest.mark.parametrize("ocr", [True, False])
 @pytest.mark.parametrize(("text", "expected"), [
+    ("витамин bвитамины, 1, витамин b6, витамин b12, кофеин", ["витамины b1 b6 b12", "кофеин"]),
+    ("витамин B1, витамин B6, витамин B12", ["витамины b1 b6 b12"]),
     ("витамины, b6,b12 сахар", ["витамины b6 b12", "сахар"]),
     ("витамины (B6, B12) экстракт корня женьшеня", ["витамины b6 b12", "экстракт корня женьшеня"]),
     ("витамины В6, В12, E211, кофеин", ["витамины в6 в12", "e211", "кофеин"]),
@@ -51,6 +53,42 @@ def test_label_ingredients(catalog_index, ocr, text, expected):
 def test_ocr_numeric_noise(catalog_index, raw, names):
     items = catalog_index.refine(extract(normalize(raw)))
     assert catalog_index.merge([items]) == names
+
+
+@pytest.mark.parametrize("text, key", [
+    ("сахарный колер I","e150a"), ("колер 2","e150b"),
+    ("краситель сахарный колер III","e150c"), ("сахарный колерIV","e150d"),
+    ("пирофосфат (iii)","e450"), ("E450(i)","e450"),
+    ("мука пшеничная хлебопекарная I сорта","мука пшеничная"),
+])
+def test_roman_labels(catalog_index, text, key):
+    for ocr in (False, True):
+        refine = catalog_index.refine if ocr else catalog_index.refine_manual
+        items = refine(extract(normalize(text, ocr=ocr)))
+        assert len(items) == 1
+        assert catalog_index.find(items[0][0])[0] == key
+
+
+def test_isomaltooligosaccharide(catalog_index):
+    for stem in ("изомальто", "изомальто-", "изомальто "):
+        for suffix in ("олигосахарид", "олигосахариды"):
+            name = stem + suffix
+            assert catalog_index.find(name)[0] == "изомальтоолигосахарид"
+            assert catalog_index.refine_manual(extract(normalize(name, ocr=False))) == [(name, None)]
+    assert catalog_index.find("изомальт")[0] == "изомальт"
+
+
+@pytest.mark.parametrize("ocr", [True, False])
+def test_noisy_margarine(catalog_index, ocr):
+    from app.ocr import repair_symbols
+    text = "С0став: мука пшеничн@я в/с, маргарин (масла растительные рафинир0ванные дезодорированные, в т.ч. гидрогенизированные, вода, эмульгаторы Е471, Е322), сахар-песок, меланж яичный, консерванты: сорбат калия (Е 202), бензоат натрия (E211)."
+    flat = extract(normalize(repair_symbols(text), ocr=ocr))
+    items = catalog_index.refine(flat) if ocr else catalog_index.refine_manual(flat, structured=True)
+    names = [name for name, _ in items]
+    assert "мука пшеничная высшего сорта" in names
+    assert "растительные масла в том числе гидрогенизированные" in names
+    assert catalog_index.find("растительные масла в том числе гидрогенизированные")[0] == "гидрогенизированные жиры"
+    assert "бензоат натрия" in names
 
 
 def test_carotene_and_vitamin_aliases(catalog_index):

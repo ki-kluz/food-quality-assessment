@@ -5,6 +5,59 @@ from app.pipeline import extract, normalize
 from support import srs
 
 
+@pytest.mark.parametrize("ocr", [False, True])
+def test_protein_inside_ingredients(ocr):
+    text = ("Свинина, вода, мясо птицы механической обвалки, крахмал картофельный, "
+            "соевый белок, нитритно-посолочная смесь (соль, фиксатор окраски Е250), "
+            "стабилизатор (пирофосфат натрия Е450), регулятор кислотности (трифосфат натрия Е451), "
+            "усилитель вкуса и аромата (глутамат натрия Е621), краситель (кармин Е120).")
+    names = [name for name, _ in extract(normalize(text, ocr=ocr))]
+    assert "соевый белок" in names
+    for code in ("e250", "e450", "e451", "e621", "e120"):
+        assert any(code in name for name in names)
+
+
+@pytest.mark.parametrize("tail", ["Белки — 12,5 г", "Белок: 3г", "Углеводы 10 г"])
+def test_nutrition_after_protein(tail):
+    text = "Состав: яичный белок, молочные белки, соль\n" + tail
+    assert [name for name, _ in extract(normalize(text))] == ["яичный белок", "молочные белки", "соль"]
+
+
+@pytest.mark.parametrize("tail", [
+    '.\n(Контекст упаковки: «Сметанный продукт», 20%, 45 руб.\nза 400 г).',
+    '. (Сметанный продукт, 20%, 45 ₽ за 400 г)',
+    ' 45 руб. за 400 г', '\n400 г', ' Вес нетто: 400 г',
+    ' Производитель: ООО Завод', '. Описание продукта: свежий, натуральный',
+])
+def test_ocr_package_info(tail):
+    for prefix in ("", "Состав: "):
+        text = prefix + "сливки нормализованные, закваска" + tail
+        assert extract(normalize(text)) == [("сливки нормализованные", None), ("закваска", None)]
+
+
+def test_package_info_before_ingredients():
+    from app.pipeline import strip_package_info
+    text = "Цена 45 руб. Состав: сливки 20%, наполнитель (груша, сахар 5 г), закваска"
+    assert strip_package_info(text + " Масса нетто 400 г") == text
+
+
+@pytest.mark.parametrize("ocr", [False, True])
+def test_oils_in_order(ocr):
+    text = "Масла: пальмовое, подсолнечное, соевое; соль"
+    assert extract(normalize(text, ocr=ocr)) == [
+        ("масло пальмовое", None), ("масло подсолнечное", None),
+        ("масло соевое", None), ("соль", None)]
+
+
+@pytest.mark.parametrize("ocr", [False, True])
+def test_nested_oils(ocr):
+    text = ("заменитель молочного жира (рафинированные дезодорированные "
+            "модифицированные растительные масла: пальмовое, подсолнечное, соевое; эмульгатор Е471), соль")
+    assert extract(normalize(text, ocr=ocr)) == [
+        ("заменитель молочного жира", None), ("масло пальмовое", 0),
+        ("масло подсолнечное", 0), ("масло соевое", 0), ("эмульгатор e471", 0), ("соль", None)]
+
+
 def test_ocr_drink_label_slips():
     text = ("Напиток пастеризованный: (QGTAB; ВОДА; ЛИМОННАЯ 'КИСЛОТ; "
             "ОРТО-ФОСФАТ КАЛИЯ 1-ЗАМЕЩЕННЫЙ; АСКОРБИНОВАЯ ЖСПОТА")

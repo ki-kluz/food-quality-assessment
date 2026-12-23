@@ -13,6 +13,7 @@
 import json, logging, os, pathlib, re, shutil, statistics, subprocess, time
 import cv2, numpy as np
 from .config import INGREDIENTS_JS as _JS
+from .pipeline import VITAMIN_CODE, roman_labels
 
 log = logging.getLogger("foodqa.ocr")
 _reader = None
@@ -54,6 +55,48 @@ def _vocab():
     return _VOCAB
 
 
+# Не путать предлог с обозначением витамина в списках «витамины B12, C».
+# Восстанавливаем дефис только у известных пар префикса и названия.
+_OCR_PREFIX = re.compile(
+    r"\b(?:l(?=[\s‑–—-]+(?:карнитин|цистеин)\b)|d(?=[\s‑–—-]+(?:глюкуронолактон|тагатоза|аллюлоза)\b))"
+    r"(?:\s*[-‑–—]\s*|\s+)", re.I
+)
+_OCR_C = re.compile(
+    rf"\bвитамин(?:ы|а|ов)?\b(?:[\s,:;/(-]+{VITAMIN_CODE})+"
+    r"|(?P<prep>\bc\b)(?=\s+[а-яё]{2,})", re.I
+)
+
+
+def repair_symbols(text: str) -> str:
+    """Заменяем похожие символы только в подтверждённых словарём словах."""
+    if "@" not in text and "0" not in text:
+        return text
+    words, _ = _vocab()
+
+    def fix(m):
+        raw = m[0]
+        if not re.search("[а-яё]", raw, re.I):
+            return raw
+        word = raw.replace("@", "а").replace("0", "о")
+        return word if word.lower().replace("ё", "е") in words else raw
+
+    return re.sub(r"(?<![\w@])[а-яё0@]+(?![\w@])", fix, text, flags=re.I)
+
+
+def repair_ocr_letters(text: str) -> str:
+    """Исправление двойников только в тексте с фото, включая ответ LLM."""
+    def fix_word(m):
+        word = m[0]
+        if re.search(r"[А-Яа-яЁё]", word) and not re.match(r"^[A-Za-z]-", word):
+            return word.translate(_LAT2CYR)
+        return word
+
+    text = re.sub(r"\bколер\s*[lі]\b", "колер I", text, flags=re.I)
+    text = _WORD.sub(fix_word, roman_labels(repair_symbols(text)))
+    text = _OCR_PREFIX.sub(lambda m: m[0][0] + "-", text)
+    return _OCR_C.sub(lambda m: m[0].translate(_LAT2CYR) if m["prep"] else m[0], text)
+
+
 def correct(text: str) -> str:
     """Исправляет типичные ошибки OCR по словарю ингредиентов. Слова, похожие на словарные, подменяются;
     неизвестные и короткие слова не трогаем."""
@@ -79,7 +122,7 @@ def correct(text: str) -> str:
             return w
         c = r[0]
         return c.upper() if w.isupper() else (c.capitalize() if w[0].isupper() else c)
-    return _WORD.sub(fix, text)
+    return _WORD.sub(fix, roman_labels(repair_symbols(text)))
 
 
 def _quality(text: str) -> float:
