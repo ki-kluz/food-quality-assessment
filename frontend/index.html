@@ -8,7 +8,7 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body data-bg="welcome">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.6"/></filter><filter id="rough-home"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></svg>
@@ -21,7 +21,7 @@
 <button class="pill start" data-go="home">Старт</button></div></section>
 
 <section class="screen" id="home">
-<div class="top"><button class="pill" data-go="welcome"><img class="i" src="assets/icons/back.png" alt="">Назад</button><button class="pill" id="toHist">История<img class="i" src="assets/icons/clock.png" alt=""></button></div>
+<div class="top"><button class="pill" data-go="welcome"><img class="i" src="assets/icons/back.png" alt="">Назад</button><div id="compareMenu" hidden><button class="pill" id="compareToggle" aria-expanded="false" aria-controls="cancelCompare">Сравнение 1/2</button><button class="pill" id="cancelCompare" hidden>Отменить сравнение</button></div><button class="pill" id="toHist">История<img class="i" src="assets/icons/clock.png" alt=""></button></div>
 <div class="wrap"><h1>FoodQA</h1>
 <div class="card big" id="bText" role="button" tabindex="0"><img class="note" src="assets/icons/note.png" alt="">Ввести текст</div>
 <div class="row"><button class="pill ic" id="bGal"><img class="i2" src="assets/icons/inbox.png" alt="">Выбрать фото</button><button class="pill ic" id="bCam"><img class="i2" src="assets/icons/camera.png" alt="">Сделать фото</button></div></div>
@@ -38,7 +38,7 @@
 <button class="pill" id="bEval" style="align-self:center" disabled>Оценка</button></div></section>
 
 <section class="screen" id="result"><div class="top"><button class="pill" id="bBackRes" aria-label="Назад к составу"><img class="i" src="assets/icons/back.png" alt=""></button><button class="pill" id="bHow"><img class="i" src="assets/icons/help.png" alt="">Как считается оценка?</button></div>
-<div class="wrap"><div class="pill title">Результат</div>
+<div class="wrap" id="single"><div class="pill title">Результат</div>
 <div class="card"><div class="score"><span>Общая оценка:</span><span id="rs"></span></div><div class="bar"><i id="rb"></i></div><b>Итог:</b> <span id="rl"></span></div>
 <div class="card pos"><h3>Положительные факторы:</h3><div id="rp"></div><button class="ci xr" aria-label="Развернуть"><img class="i" src="assets/icons/expand.png" alt=""></button></div>
 <div class="card neg"><h3>Отрицательные факторы:</h3><div id="rn"></div><button class="ci xr" aria-label="Развернуть"><img class="i" src="assets/icons/expand.png" alt=""></button></div>
@@ -46,7 +46,11 @@
 <div class="card"><h3>Полный состав:</h3><div id="rf"></div><button class="ci xr" aria-label="Развернуть"><img class="i" src="assets/icons/expand.png" alt=""></button></div>
 <button class="pill" style="width:100%" id="bAI">Подробности от ИИ</button>
 <p class="hint">Оценка рассчитывается по методике системы, не является медицинским заключением и не заменяет консультацию специалиста.</p>
-<button class="pill" data-go="home" style="align-self:center">На главную</button></div></section>
+<div class="row actions"><button class="pill" data-go="home">На главную</button><button class="pill" id="compareStart">Сравнить</button></div></div>
+<div class="wrap" id="pair" hidden><div class="pill title">Результат</div>
+<div id="pairContent"></div>
+<div class="row actions"><button class="pill" id="pairHome">На главную</button><button class="pill" id="pairAI">Подробности от ИИ</button></div>
+</div></section>
 
 <section class="screen" id="hist"><div class="top"><button class="pill" data-go="home"><img class="i" src="assets/icons/back.png" alt="">Назад</button><button class="pill" id="bClear">Удалить<img class="i" src="assets/icons/trash.png" alt=""></button></div>
 <div class="wrap"><div class="pill title">История проверок</div><div id="hl"></div>
@@ -72,6 +76,6 @@
 <div class="modal sheet" id="mPol"><div class="sc"><button class="ci sx" data-close aria-label="Закрыть"><img class="i" src="assets/icons/close.png" alt=""></button><h2>Политика данных</h2><p class="sub">Фото удаляется сразу после распознавания. Хранятся только ваш Telegram ID, текст состава, дата и результат проверки. Историю можно удалить в любой момент.</p></div></div>
 
 <script src="../db/ingredients.js"></script>
-<script src="js/app.js?v=23"></script>
+<script src="js/app.js?v=32"></script>
 </body>
 </html>

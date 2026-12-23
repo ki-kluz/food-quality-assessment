@@ -1,3 +1,45 @@
+
+/* Сравнение двух составов */
+#result [hidden], #compareMenu[hidden], #cancelCompare[hidden]{display:none}
+#compareMenu{position:relative;display:flex;justify-content:center;z-index:3}
+#compareToggle::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+#compareToggle[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#cancelCompare{position:absolute;top:calc(100% + 3px);white-space:nowrap;box-shadow:0 4px 10px #003a5d20}
+#home .top:has(#compareMenu:not([hidden])) .pill{padding:7px 9px;gap:5px;white-space:nowrap}
+#home .top:has(#compareMenu:not([hidden])) .i{height:16px}
+#result .actions .pill{padding:10px 5px;font-size:21px;min-width:0;overflow-wrap:anywhere}
+#pairHome{font-size:18px}
+#aR:has(> :nth-child(3)){flex-wrap:wrap}
+#aR:has(> :nth-child(3)) .pill{font-size:18px}
+#aR:has(> :nth-child(3)) .pill:last-child{flex-basis:100%}
+#home .top:has(#compareMenu:not([hidden])){gap:4px;justify-content:space-between}
+#home .top:has(#compareMenu:not([hidden])) .pill{font-family:Caveat,"Arial Narrow",sans-serif;font-size:15px;padding-inline:7px}
+#pair,#pairContent{gap:10px}
+#pairContent{display:flex;flex-direction:column}
+#pair .card{padding:12px 14px;border-radius:24px;font-size:13px}
+#pair h3{font-size:20px;padding-right:24px}
+#pair .columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;position:relative;overflow-wrap:anywhere}
+#pair .columns::after{content:"";position:absolute;left:50%;height:100%;border-left:1px solid #003a5d30}
+#pair .pairScores{text-align:center}
+.pairScores strong,.pairScores b{display:block;font:700 22px/1 Caveat,cursive}
+.pairScores b{font-size:26px}
+.pairScores .bar{height:10px;margin:6px 0}
+#pair ol{padding-left:17px}
+#pair .card:not(.open,.pairScores) .columns>div{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#pair .card.open .xr img{transform:rotate(90deg)}
+#pair .actions #pairAI{flex:1.55;font-size:18px}
+@media(max-width:389px){
+  #home .top:has(#compareMenu:not([hidden])) .pill{font-size:13px;padding-inline:5px}
+}
+@media(max-width:350px){
+  #home .top:has(#compareMenu:not([hidden])) .i{display:none}
+}
+@media(max-width:370px){
+  #home .top:has(#compareMenu:not([hidden])) .pill{font-size:12px;padding:7px 5px}
+  #result .actions .pill,#pair .actions #pairAI{font-size:16px}
+  #pair h3{font-size:18px}
+}
+
 /* FoodQA — стили. Фоны и иконки вырезаны из макета (assets/). */
 :root{--ink:#003a5d;--green:#6ba51b;--gnum:#7db037;--gb:#99c162;--rb:#e27e7b;--or:#e8a63a;--ph:#819eab;--w:310px;--mt:26px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
