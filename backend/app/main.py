@@ -47,9 +47,11 @@ def input_text(body: dict, *, preview=False) -> str:
     text = body.get("text")
     if not isinstance(text, str) or len(text) > 5000:
         raise HTTPException(422, "Введите состав текстом до 5000 символов и отправьте ещё раз.")
+    from .ocr import repair_symbols
+    text = repair_symbols(text)
     if preview and not text.strip():
         return ""
-    check = _CODES.sub(" Е ", _VITAMINS.sub(" Е ", text))
+    check = _CODES.sub(" Е ", _VITAMINS.sub(" Е ", P.roman_labels(text, check=True)))
     if re.search(r"[^a-zA-ZА-Яа-яЁё0-9\s,;:.()\[\]/%+–—−‑«»„“”\"'-]", text):
         raise HTTPException(422, "Уберите недопустимые символы и отправьте состав ещё раз.")
     if _BAD_VITAMIN.search(check):
@@ -105,9 +107,18 @@ async def _clean_for_display(raws):
     try:
         async with pool().acquire() as conn:
             idx = await matcher.get_index(conn)
-        names = idx.merge([idx.refine(P.extract(P.normalize(r))) for r in raws if r.strip()])
+        readings = [idx.refine(P.extract(P.normalize(r))) for r in raws if r.strip()]
+        names = idx.merge(readings)
         if names:
             t = ", ".join(names)
+            # merge сохраняет порядок основного чтения и добавляет находки в конец.
+            primary = max(readings, key=lambda group: sum(bool(idx.find(n)) for n, _ in group))
+            roles = service.role_indices(primary)
+            if roles:
+                rows = [{"id": i, "name": name, "parent_item_id":
+                         primary[i][1] if i < len(primary) and primary[i][1] in roles else None}
+                        for i, name in enumerate(names)]
+                t = service.tree(rows)
             return t[:1].upper() + t[1:], matcher.CompositionQuality.measure(idx, names, raws)
     except Exception:
         log.exception("очистка распознанного текста не удалась")
@@ -130,8 +141,9 @@ async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_u
     finally:
         del data
     log.info("OCR: движков %d, символов %s, уверенность %.2f", len(texts), [len(x) for x in texts], conf)
-    separated = [P.separate_label_note(raw) for raw in texts]
-    texts = [body for body, _ in separated]
+    from .ocr import repair_ocr_letters
+    separated = [P.separate_label_note(repair_ocr_letters(raw)) for raw in texts]
+    texts = [P.strip_package_info(body) for body, _ in separated]
     notes = list(dict.fromkeys(note for _, note in separated if note))
     text, quality = await _clean_for_display(texts)
     known, total = quality.known, quality.total
@@ -144,8 +156,12 @@ async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_u
             # Не передаём предупреждение о следах в список ингредиентов даже при очистке LLM.
             cleaned = await llm.clean_composition(texts)
             if cleaned:
-                t2, candidate = await _clean_for_display([cleaned])
-                ai_cleaned = candidate.improves_on(quality)
+                t2, candidate = await _clean_for_display([repair_ocr_letters(cleaned)])
+                ai_cleaned = (
+                    candidate.total >= 2
+                    and candidate.known / candidate.total
+                    >= quality.known / max(quality.total, 1)
+                )
                 log.info("LLM-очистка: было %d из %d, стало %d из %d, разных %d → %d, точных %d → %d, выбран %s",
                          known, total, candidate.known, candidate.total, quality.unique, candidate.unique,
                          quality.exact, candidate.exact, "LLM" if ai_cleaned else "OCR")
@@ -157,7 +173,7 @@ async def scan_image(image: UploadFile = File(...), uid: int = Depends(current_u
     log.info("OCR итог: известных %d из %d, уверенность %.2f%s", known, total, conf, ", отклонено как шум" if reject else "")
     if reject or not text.strip() or conf == 0:
         raise HTTPException(422, "Текст не найден. Переснимите фото крупнее или введите состав текстом.")
-    result = {"text": text, "confidence": conf, "ai_cleaned": ai_cleaned}
+    result = {"text": P.roman_labels(text), "confidence": conf, "ai_cleaned": ai_cleaned}
     if notes:
         result["label_note"] = " / ".join(notes)
     return result
@@ -188,7 +204,7 @@ async def history(limit: int = 50, offset: int = 0, uid: int = Depends(current_u
     for i in its:
         by.setdefault(i["assessment_id"], []).append(i)
     return {"items": [{"id": r["id"], "ts": int(r["created_at"].timestamp() * 1000), "score": r["score"],
-                       "rated": sum(1 for i in by.get(r["id"], []) if not i["ingredient_id"]) / max(1, len(by.get(r["id"], []))) < UNRATED_SHARE,
+                       "rated": service.unknown_share(by.get(r["id"], [])) < UNRATED_SHARE,
                        "list": service.tree(by.get(r["id"], []))} for r in rows]}
 
 @app.get("/api/v1/history/{aid}")

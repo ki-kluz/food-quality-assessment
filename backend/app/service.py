@@ -45,8 +45,55 @@ def tree(rows) -> str:
     f = lambda r: r["name"] + (" (" + ", ".join(f(x) for x in kids[r["id"]]) + ")" if r["id"] in kids else "")
     return ", ".join(f(r) for r in kids.get(None, []))
 
+FUNCTIONAL_ROLES = {
+    "подсластитель",
+    "подсластители",
+    "краситель",
+    "красители",
+    "консервант",
+    "консерванты",
+    "эмульгатор",
+    "эмульгаторы",
+    "стабилизатор",
+    "стабилизаторы",
+    "антиокислитель",
+    "антиокислители",
+    "антиоксидант",
+    "антиоксиданты",
+    "регулятор кислотности",
+    "регуляторы кислотности",
+    "усилитель вкуса и аромата",
+    "усилители вкуса и аромата",
+    "загуститель",
+    "загустители",
+    "разрыхлитель",
+    "разрыхлители",
+    "фиксатор окраски",
+    "фиксаторы окраски",
+    "агент влагоудерживающий",
+    "влагоудерживающий агент",
+}
+
+
+def role_indices(flat):
+    """Только заголовки с разобранным содержимым, не самостоятельные добавки."""
+    return {parent for _, parent in flat
+            if parent is not None and flat[parent][0] in FUNCTIONAL_ROLES}
+
+
+def scored_rows(rows):
+    parents = {r["parent_item_id"] for r in rows if r["parent_item_id"] is not None}
+    return [r for r in rows if r["id"] not in parents or r["name"] not in FUNCTIONAL_ROLES]
+
+
+def unknown_share(rows):
+    active = scored_rows(rows)
+    return sum(not r["ingredient_id"] for r in active) / max(1, len(active))
+
+
 def payload(aid, score, ts, rows, explanation=None):
-    known = [r for r in rows if r["ingredient_id"]]
+    active = scored_rows(rows)
+    known = [r for r in active if r["ingredient_id"]]
     cat = lambda r: ", ".join(r["category_names"])
     neg = sorted((r for r in known if (r["penalty"] or 0) > 0), key=lambda r: -r["penalty"])[:3]
     bad = {r["ingredient_id"] for r in known if (r["penalty"] or 0) > 0}
@@ -55,13 +102,13 @@ def payload(aid, score, ts, rows, explanation=None):
     for r in known:
         if r["ingredient_id"] not in bad and r["ingredient_id"] not in seen and r["id"] not in parents:
             seen.add(r["ingredient_id"]); pos.append(r)
-    unknown = [r["name"] for r in rows if not r["ingredient_id"]]
+    unknown = [r["name"] for r in active if not r["ingredient_id"]]
     return {"id": aid, "score": score, "ts": int(ts.timestamp() * 1000),
             "ingredients": [r["name"] for r in rows],
             "positives": [{"name": r["name"], "category": cat(r)} for r in pos[:3]],
             "negatives": [{"name": r["name"], "category": cat(r), "pen": r["penalty"]} for r in neg],
-            "full": tree(rows), "unknown": unknown, "unknownShare": len(unknown) / max(1, len(rows)),
-            "rated": len(unknown) / max(1, len(rows)) < UNRATED_SHARE, "explanation": explanation}
+            "full": tree(rows), "unknown": unknown, "unknownShare": len(unknown) / max(1, len(active)),
+            "rated": len(unknown) / max(1, len(active)) < UNRATED_SHARE, "explanation": explanation}
 
 def structured_label(text: str) -> bool:
     """Скобки, кавычки и тире обозначают уточнения внутри названий."""
@@ -82,8 +129,10 @@ async def assess(pool, uid: int, text: str) -> dict:
             if name not in cache:
                 cache[name] = await match_one(conn, name, fuzzy=False)
             items.append((name, parent, cache[name]))
-        known = {m["iid"]: m for _, _, m in items if m}          # FR-059: уникальные
-        unk = [n for n, _, m in items if not m]
+        roles = role_indices(flat)
+        active = [item for i, item in enumerate(items) if i not in roles]
+        known = {m["iid"]: m for _, _, m in active if m}          # FR-059: уникальные
+        unk = [n for n, _, m in active if not m]
         if not known and all(matcher.looks_like_gibberish(n) for n in unk):
             raise HTTPException(422, "Это не похоже на состав продукта. Проверьте текст или введите его заново.")
         if not known:
@@ -92,8 +141,11 @@ async def assess(pool, uid: int, text: str) -> dict:
                     for pos, (name, parent, _) in enumerate(items)]
             return payload(None, 0, datetime.now(timezone.utc), rows)
 
-        rated = len(unk) / max(1, len(items)) < UNRATED_SHARE
-        score, charges = calculate([m["ref"] if m else None for _, _, m in items])
+        rated = len(unk) / max(1, len(active)) < UNRATED_SHARE
+        score, penalties = calculate([m["ref"] if m else None for _, _, m in active])
+        # Вернуть штрафы на исходные позиции для хранения дерева в истории.
+        values = iter(penalties)
+        charges = [0 if i in roles else next(values) for i in range(len(items))]
         if not rated:
             score = 0
         async with conn.transaction():
@@ -122,7 +174,11 @@ async def flagged(pool, text: str) -> list[str]:
         return out
     async with pool.acquire() as conn:
         index = await matcher.get_index(conn)
-        for name, _ in index.refine_manual(P.extract(norm), structured=structured_label(text)):
+        flat = index.refine_manual(P.extract(norm), structured=structured_label(text))
+        roles = role_indices(flat)
+        for i, (name, _) in enumerate(flat):
+            if i in roles:
+                continue
             m = await match_one(conn, name, fuzzy=False)    # подсветка при наборе — без нейросети, чтобы не тормозить
             if m and m["ref"].base > 0 and m["ref"].weight > 0:
                 out.append(name)

@@ -10,3 +10,5 @@ pgdata/
 __pycache__/
 *.pyc
 .venv/
+
+START.md

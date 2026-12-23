@@ -86,6 +86,21 @@ class Index:
             if t:
                 self.eq.setdefault(t, (iid, alias))
                 self.al.append((t, iid, alias))
+        # Расширяем точный индекс, в том числе для уже заполненных баз.
+        for i, code in enumerate(("i","ii","iii","iv","v","vi","vii","viii")):
+            groups = [("пирофосфат","e450"), ("пирофосфаты","e450"), ("e450","e450")]
+            if i < 4:
+                groups.extend((prefix+"колер", "e150"+"abcd"[i])
+                              for prefix in ("", "сахарный ", "краситель сахарный ", "краситель "))
+            if i < 2:
+                groups.extend((flour,"мука пшеничная") for flour in
+                              ("мука", "мука пшеничная", "мука хлебопекарная", "мука пшеничная хлебопекарная"))
+            for head, key in groups:
+                if key in self.exact:
+                    alias = head+" "+code+(" сорта" if head.startswith("мука") else "")
+                    self.exact[alias] = (self.exact[key][0], alias)
+        if "гидрогенизированные масла" in self.exact:
+            self.exact["растительные масла в том числе гидрогенизированные"] = self.exact["гидрогенизированные масла"]
         self.max_words = max((len(k.split()) for k in self.exact), default=1)
         self.phrase_starts = {" ".join(parts[:n]) for key in self.exact
                               for parts in [key.split()] for n in range(2, len(parts))}
@@ -105,6 +120,9 @@ class Index:
             for end in range(min(len(words), head + self.max_words), head, -1):
                 phrase = " ".join(words[head:end])
                 if phrase in self.exact or phrase in self.phrase_starts:
+                    if (end < len(words) and _isE(words[end]) and words[end] in self.exact
+                            and phrase in self.exact and self.exact[phrase][0] == self.exact[words[end]][0]):
+                        return end + 1
                     if end < len(words) and words[end] in {"из", "с", "со", "без"}:
                         j = end + 1
                         while j + 1 < len(words) and words[j].endswith(
