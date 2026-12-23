@@ -236,7 +236,7 @@ docker compose up -d api
 
 ## Запуск в браузере
 
-Для локальной проверки в браузере выполните в PowerShell `$env:DEV_MODE="true"` перед запуском Docker Compose. В публичном окружении оставьте режим разработки выключенным. Файл `.env` необязателен. Для Telegram задайте `BOT_TOKEN` и `WEBAPP_URL` в окружении, для функций ИИ укажите `LLM_API_KEY`. PostgreSQL хранит данные в томе Docker `pgdata`.
+Для локального запуска укажите в `.env` значение `DEV_MODE=true`.
 
 ```sh
 docker compose up -d --build
@@ -244,4 +244,4 @@ docker compose up -d --build
 docker compose up -d --no-build --force-recreate api
 ```
 
-`http://localhost:8000/?dev=123`
+`http://localhost:8001/?dev=123`
