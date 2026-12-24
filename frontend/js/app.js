@@ -7,6 +7,21 @@ if (tg) { tg.ready(); tg.expand(); }
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const H = {"Content-Type":"application/json","X-Telegram-Init-Data": tg ? tg.initData : "","X-Dev-User": new URLSearchParams(location.search).get("dev")||""};
 
+// Проверяем доступ при открытии и при возврате в Mini App.
+async function checkAccess(){
+  if(!API_BASE || !(H["X-Dev-User"] || H["X-Telegram-Init-Data"]))return;
+  try{
+    const response=await fetch(API_BASE+"/api/v1/me",{headers:H,cache:"no-store"});
+    if(response.status===403){
+      document.querySelectorAll(".screen,.modal").forEach(el=>el.inert=true);
+      alertBox("Доступ заблокирован","Обратитесь к администратору FoodQA.",[["Проверить снова",()=>location.reload()]]);
+      $("#mAlert").inert=false;
+    }
+  }catch{ /* Об ошибке соединения сообщит сам запрос оценки. */ }
+}
+window.addEventListener("pageshow",checkAccess);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAccess()});
+
 /* ===== Справочник (демо-режим; на бэке — PostgreSQL, тот же файл заливается командой app.seed) ===== */
 const ING = window.INGREDIENTS || [];   // data/ingredients.js
 const CATS = {}; ING.forEach(r => (CATS[r.c] = CATS[r.c] || []).push(r.p));
@@ -501,7 +516,8 @@ document.addEventListener("keydown", e => {
   }
 });
 
-$("#compareStart").onclick = () => {
+$("#compareStart").onclick = startComparison;
+function startComparison() {
   comparison = {
     first: last, path: [...stack], text: editor.value,
     manual: $("#edh").hidden, scroll: $("#result").scrollTop
@@ -563,7 +579,10 @@ function renderPair(first, second) {
   const rating = (r,i) => {
     const [label,color] = lvl(r.score);
     const ok = isRated(r);
-    return `<strong>Состав №${i+1}</strong>
+    return `<div class="pairHeading"><strong>Состав №${i+1}</strong>
+      <button type="button" class="ci removeProduct" aria-label="Убрать состав №${i+1} из сравнения">
+        <img src="assets/icons/close-sm.png" alt="">
+      </button></div>
       <b style="color:${ok ? color : GRAY}">${ok ? r.score+"/100" : "—"}</b>
       <div class="bar"><i style="width:${ok ? r.score : 100}%;background:${ok ? color : STRIPES}"></i></div>
       ${ok ? cap(label) : "Невозможно оценить"}${ok && r.unknownShare > .3 ? "<br>Оценка приблизительная" : ""}`;
@@ -574,6 +593,19 @@ function renderPair(first, second) {
     block("Отрицательные факторы:", "neg", r => factors(r.negatives)) +
     block("Неизвестные ингредиенты:", "", r => r.unknown.length ? esc(r.unknown.join(", ")) : "Отсутствуют") +
     block("Полный состав:", "", r => esc(displayComposition(r)));
+  $$(".pairScores .removeProduct").forEach((button, i) => {
+    button.onclick = () => {
+      if (i === 0) {
+        // Второй продукт становится основой новой пары.
+        finishComparison();
+        last = second;
+        showResult(second);
+      } else {
+        cancelComparison();
+      }
+      startComparison();
+    };
+  });
   $("#pairAI").hidden = !products.some(isRated);
   $("#pairAI").onclick = () => alertBox("Подробности от ИИ", "Выберите состав", products.flatMap((r,i) =>
     isRated(r) ? [["Состав №"+(i+1), () => explain(r)]] : []

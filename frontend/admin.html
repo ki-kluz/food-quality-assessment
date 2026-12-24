@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Панель администратора · FoodQA · Демо</title>
+<link rel="stylesheet" href="css/admin.css">
+<script>
+if(location.protocol==='file:'){
+  document.write('<script src="../db/ingredients.js"><\/script>');
+}else if(!new URLSearchParams(location.search).has('dev')){
+  document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+}
+</script>
+<script defer src="js/admin.js"></script>
+</head>
+<body>
+<main>
+<header>
+<a href="index.html?demo=1" class="back"><img src="assets/icons/back.png" alt="">Назад</a>
+<h1>Панель администратора</h1>
+<nav aria-label="Разделы">
+<button data-act="stats">Статистика</button>
+<button data-act="list">База<br>ингредиентов</button>
+<button data-act="users">Пользователи</button>
+</nav>
+</header>
+<section id="view"></section>
+</main>
+<dialog aria-labelledby="heading"></dialog>
+<output role="status" hidden></output>
+</body>
+</html>

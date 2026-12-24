@@ -1,7 +1,7 @@
 import asyncio, asyncpg, pathlib, json, logging, re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
-from fastapi.middleware.cors import CORSMiddleware
+from .admin import router as admin_router
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -30,8 +30,13 @@ async def lifespan(app):
     await app.state.pool.close()
 
 app = FastAPI(title="FoodQA", lifespan=lifespan)
+app.include_router(admin_router)
+
+@app.get("/api/v1/me")
+async def me(uid: int = Depends(current_user)):
+    from .config import ADMIN_IDS
+    return {"admin": uid in ADMIN_IDS}
 app.add_middleware(GZipMiddleware, minimum_size=1024)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 pool = lambda: app.state.pool
 
 # Сначала исключаем обозначения добавок и витаминов, затем проверяем целые слова.

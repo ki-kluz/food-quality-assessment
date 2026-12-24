@@ -11,7 +11,7 @@ async def upsert(conn, rec: dict):
         raise ValueError("penalty")
     iid = await conn.fetchval(
         """INSERT INTO ingredient(name,is_additive,e_number,base_penalty) VALUES($1,$2,$3,$4)
-           ON CONFLICT(name) DO UPDATE SET base_penalty=$4,is_additive=$2,e_number=$3 RETURNING id""",
+           ON CONFLICT(name) DO UPDATE SET base_penalty=$4,is_additive=$2,e_number=$3,archived=false RETURNING id""",
         name, is_add, rec.get("e_number") or (name.upper() if is_add else None), pen)
     cid = await conn.fetchval(
         "INSERT INTO ingredient_category(name) VALUES($1) ON CONFLICT(name) DO UPDATE SET name=$1 RETURNING id",
