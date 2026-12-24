@@ -8,7 +8,7 @@ SCHEMA_FILE = DB_DIR / "schema.sql"             # структура табли�
 INGREDIENTS_JS = DB_DIR / "ingredients.js"      # содержимое справочника ингредиентов
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "")
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://foodqa:foodqa@localhost:5432/foodqa")
+DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://foodqa@localhost:5432/foodqa")
 # Любой OpenAI-совместимый провайдер (Groq, xAI, Mistral...): меняется тремя строками в .env
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")

@@ -1,7 +1,7 @@
 services:
   db:
     image: pgvector/pgvector:pg16
-    environment: {POSTGRES_USER: foodqa, POSTGRES_PASSWORD: foodqa, POSTGRES_DB: foodqa}
+    environment: {POSTGRES_USER: foodqa, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-}", POSTGRES_DB: foodqa}
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U foodqa -d foodqa"]
@@ -10,6 +10,8 @@ services:
   api:
     build: {context: ., dockerfile: backend/Dockerfile}
     env_file: .env
+    environment:
+      PGPASSWORD: "${POSTGRES_PASSWORD:-}"
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:8001:8000"]
