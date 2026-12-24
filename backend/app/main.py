@@ -1,6 +1,7 @@
 import asyncio, asyncpg, pathlib, json, logging, re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
+from .admin import router as admin_router
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -29,6 +30,7 @@ async def lifespan(app):
     await app.state.pool.close()
 
 app = FastAPI(title="FoodQA", lifespan=lifespan)
+app.include_router(admin_router)
 
 @app.get("/api/v1/me")
 async def me(uid: int = Depends(current_user)):
