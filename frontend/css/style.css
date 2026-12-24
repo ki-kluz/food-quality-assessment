@@ -23,6 +23,12 @@
 #pair .pairScores{text-align:center}
 .pairScores strong,.pairScores b{display:block;font:700 22px/1 Caveat,cursive}
 .pairScores b{font-size:26px}
+.pairHeading{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.pairHeading strong{font:800 14px/1.2 Nunito,system-ui,sans-serif;white-space:nowrap}
+.pairHeading .removeProduct{display:grid;place-items:center;width:34px;height:34px;margin:-5px -5px -5px 0}
+.removeProduct img{width:20px;height:20px}
+.removeProduct:active{transform:scale(.9)}
+@media(max-width:350px){.pairHeading strong{font-size:12px}}
 .pairScores .bar{height:10px;margin:6px 0}
 #pair ol{padding-left:17px}
 #pair .card:not(.open,.pairScores) .columns>div{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}

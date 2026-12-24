@@ -501,7 +501,8 @@ document.addEventListener("keydown", e => {
   }
 });
 
-$("#compareStart").onclick = () => {
+$("#compareStart").onclick = startComparison;
+function startComparison() {
   comparison = {
     first: last, path: [...stack], text: editor.value,
     manual: $("#edh").hidden, scroll: $("#result").scrollTop
@@ -563,7 +564,10 @@ function renderPair(first, second) {
   const rating = (r,i) => {
     const [label,color] = lvl(r.score);
     const ok = isRated(r);
-    return `<strong>Состав №${i+1}</strong>
+    return `<div class="pairHeading"><strong>Состав №${i+1}</strong>
+      <button type="button" class="ci removeProduct" aria-label="Убрать состав №${i+1} из сравнения">
+        <img src="assets/icons/close-sm.png" alt="">
+      </button></div>
       <b style="color:${ok ? color : GRAY}">${ok ? r.score+"/100" : "—"}</b>
       <div class="bar"><i style="width:${ok ? r.score : 100}%;background:${ok ? color : STRIPES}"></i></div>
       ${ok ? cap(label) : "Невозможно оценить"}${ok && r.unknownShare > .3 ? "<br>Оценка приблизительная" : ""}`;
@@ -574,6 +578,19 @@ function renderPair(first, second) {
     block("Отрицательные факторы:", "neg", r => factors(r.negatives)) +
     block("Неизвестные ингредиенты:", "", r => r.unknown.length ? esc(r.unknown.join(", ")) : "Отсутствуют") +
     block("Полный состав:", "", r => esc(displayComposition(r)));
+  $$(".pairScores .removeProduct").forEach((button, i) => {
+    button.onclick = () => {
+      if (i === 0) {
+        // Второй продукт становится основой новой пары.
+        finishComparison();
+        last = second;
+        showResult(second);
+      } else {
+        cancelComparison();
+      }
+      startComparison();
+    };
+  });
   $("#pairAI").hidden = !products.some(isRated);
   $("#pairAI").onclick = () => alertBox("Подробности от ИИ", "Выберите состав", products.flatMap((r,i) =>
     isRated(r) ? [["Состав №"+(i+1), () => explain(r)]] : []
