@@ -1,9 +1,13 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS users(telegram_id bigint PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS blocked_users(
+  telegram_id bigint PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS ingredient(
   id bigserial PRIMARY KEY, off_id varchar(128), name varchar(255) NOT NULL UNIQUE,
   is_additive boolean NOT NULL DEFAULT false, e_number varchar(16),
   base_penalty float8 NOT NULL DEFAULT 0 CHECK (base_penalty BETWEEN 0 AND 100), description text);
+-- Исторические оценки продолжают ссылаться на прежний ID.
+ALTER TABLE ingredient ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS ingredient_category(
   id bigserial PRIMARY KEY, name varchar(100) NOT NULL UNIQUE, weight float8 NOT NULL DEFAULT 100
     CONSTRAINT ingredient_category_weight_percent CHECK (weight BETWEEN 0 AND 100));
