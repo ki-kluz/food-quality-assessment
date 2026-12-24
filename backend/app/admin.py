@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import matcher
-from .auth import admin_user
+from .auth import admin_user, is_admin
 from .config import ADMIN_IDS
 from .embed import embed, vec
 
@@ -132,10 +132,31 @@ async def remove(request: Request, ids: list[int]):
 @router.get("/users")
 async def users(request: Request, uid: int = Depends(admin_user)):
     rows = await request.app.state.pool.fetch("""
-        SELECT u.telegram_id, b.telegram_id IS NOT NULL
-        FROM users u LEFT JOIN blocked_users b USING(telegram_id) ORDER BY u.telegram_id""")
-    return [{"id": str(x), "me": x == uid, "admin": x in ADMIN_IDS, "blocked": blocked and x not in ADMIN_IDS}
-            for x, blocked in rows]
+        SELECT u.telegram_id, b.telegram_id IS NOT NULL, a.telegram_id IS NOT NULL
+        FROM users u LEFT JOIN assigned_admins a USING(telegram_id) LEFT JOIN blocked_users b USING(telegram_id) ORDER BY u.telegram_id""")
+    return [{"id": str(x), "me": x == uid, "admin": x in ADMIN_IDS or assigned,
+             "can_manage_role": uid in ADMIN_IDS and x not in ADMIN_IDS and not blocked, "blocked": blocked and x not in ADMIN_IDS}
+            for x, blocked, assigned in rows]
+
+
+class Role(BaseModel):
+    admin: bool = Field(strict=True)
+
+
+@router.put("/users/{tgid}/role")
+async def role(tgid: int, data: Role, request: Request, uid: int = Depends(admin_user)):
+    if uid not in ADMIN_IDS or tgid in ADMIN_IDS:
+        raise HTTPException(403, "Недостаточно прав для изменения роли")
+    async with request.app.state.pool.acquire() as db, db.transaction():
+        if not await db.fetchval("SELECT 1 FROM users WHERE telegram_id=$1 FOR UPDATE", tgid):
+            raise HTTPException(404, "Пользователь не найден")
+        if data.admin:
+            if await db.fetchval("SELECT 1 FROM blocked_users WHERE telegram_id=$1", tgid):
+                raise HTTPException(409, "Сначала разблокируйте пользователя")
+            await db.execute("INSERT INTO assigned_admins VALUES($1) ON CONFLICT DO NOTHING", tgid)
+        else:
+            await db.execute("DELETE FROM assigned_admins WHERE telegram_id=$1", tgid)
+    return data
 
 
 @router.put("/users/{tgid}")
@@ -145,6 +166,8 @@ async def access(tgid: int, data: Access, request: Request):
     async with request.app.state.pool.acquire() as db, db.transaction():
         if not await db.fetchval("SELECT 1 FROM users WHERE telegram_id=$1 FOR UPDATE", tgid):
             raise HTTPException(404, "Пользователь не найден")
+        if await is_admin(db, tgid):
+            raise HTTPException(403, "Нельзя ограничить доступ администратора")
         if data.blocked:
             await db.execute("INSERT INTO blocked_users VALUES($1) ON CONFLICT DO NOTHING", tgid)
         else:

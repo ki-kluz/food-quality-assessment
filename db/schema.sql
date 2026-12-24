@@ -1,5 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS users(telegram_id bigint PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS assigned_admins(
+  telegram_id bigint PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS blocked_users(
   telegram_id bigint PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS ingredient(

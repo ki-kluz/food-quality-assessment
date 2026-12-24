@@ -36,7 +36,13 @@ async def current_user(request: Request, x_telegram_init_data: str = Header(""),
         raise HTTPException(403, "Доступ заблокирован администратором")
     return uid
 
-async def admin_user(uid: int = Depends(current_user)) -> int:
-    if uid not in ADMIN_IDS:
+async def is_admin(db, uid: int) -> bool:
+    return uid in ADMIN_IDS or await db.fetchval("""
+        SELECT EXISTS(SELECT 1 FROM assigned_admins a
+        LEFT JOIN blocked_users b USING(telegram_id)
+        WHERE a.telegram_id=$1 AND b.telegram_id IS NULL)""", uid)
+
+async def admin_user(request: Request, uid: int = Depends(current_user)) -> int:
+    if not await is_admin(request.app.state.pool, uid):
         raise HTTPException(403, "Нет доступа")
     return uid
