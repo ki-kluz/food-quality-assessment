@@ -1,6 +1,7 @@
 """Панель FoodQA. Только агрегаты и справочники, без чужих историй."""
 import asyncio
 import re
+from datetime import datetime, timedelta, timezone
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -149,3 +150,34 @@ async def access(tgid: int, data: Access, request: Request):
         else:
             await db.execute("DELETE FROM blocked_users WHERE telegram_id=$1", tgid)
     return data
+
+
+@router.get("/stats")
+async def stats(request: Request):
+    now = datetime.now(timezone(timedelta(hours=3)))
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    day = hour.replace(hour=0)
+    periods = []
+    async with request.app.state.pool.acquire() as db, db.transaction(isolation="repeatable_read"):
+        first = await db.fetchval("SELECT min(created_at) FROM assessment")
+        month = (first or now).astimezone(now.tzinfo).replace(day=1,hour=0,minute=0,second=0,microsecond=0)
+        for start, unit, mask in [(hour-timedelta(hours=23),"hour","HH24"),
+                                  (day-timedelta(days=29),"day","DD.MM"), (month,"month","MM.YY")]:
+            total, unique = await db.fetchrow("""
+                SELECT count(*), count(DISTINCT user_id) FROM assessment WHERE created_at BETWEEN $1 AND $2""", start, now)
+            top = await db.fetchrow("""
+                SELECT i.name, count(DISTINCT a.id) AS hits FROM assessment a
+                JOIN assessment_item t ON t.assessment_id=a.id JOIN ingredient i ON t.ingredient_id=i.id
+                WHERE a.created_at BETWEEN $1 AND $2 AND t.penalty>0
+                GROUP BY i.id ORDER BY hits DESC,i.id LIMIT 1""", start, now)
+            rows = await db.fetch("""
+                WITH counts AS (
+                  SELECT date_trunc($3::text,created_at AT TIME ZONE 'Europe/Moscow') AS bucket,count(*) AS n
+                  FROM assessment WHERE created_at BETWEEN $1 AND $2 GROUP BY 1)
+                SELECT to_char(bucket,$4),coalesce(n,0) FROM generate_series(
+                  $1::timestamptz AT TIME ZONE 'Europe/Moscow', $2::timestamptz AT TIME ZONE 'Europe/Moscow',
+                  ('1 ' || $3::text)::interval) AS t(bucket)
+                LEFT JOIN counts USING(bucket) ORDER BY bucket""", start, now, unit, mask)
+            periods.append({"total":total,"users":unique,"name":top[0] if top else None,
+                            "count":top[1] if top else 0,"labels":[r[0] for r in rows],"values":[r[1] for r in rows]})
+    return periods
