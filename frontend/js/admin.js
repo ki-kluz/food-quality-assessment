@@ -122,7 +122,7 @@ function show(){
     const active=filter.ids.length||filter.lo!==''||filter.hi!=='';
     view.innerHTML=`<div class="row">${search('query','ID или ингредиент',query)}${button('filter','Фильтры','action '+(active?'primary':''),'style="flex:none"')}</div>
       <div class="tools"><b id="total"></b>${button('categories','Категории и веса','action')}</div>
-      <div class="panel" id="table"></div>
+      <div class="panel ingredients" id="table"></div>
       <div class="row footer">${selecting?button('cancelDelete','Отмена','action'):button('add','+ Добавить','action primary')}${button('delete','Удалить','action danger')}</div>`;
   } else if(page==='users'){
     view.innerHTML=search('userQuery','Поиск по tgID',userQuery)+'<div class="panel people" id="table"></div>';
@@ -255,7 +255,23 @@ async function saveIngredient(){
   const saved=demo?draft:await api('ingredient',draft);
   if(draft.id) items[items.findIndex(x=>x.id===draft.id)]=saved;
   else {items.unshift(demo?{...draft,id:nextId++}:saved);resetList()}
-  modal.close(); show(); notify();
+  if(draft.id){
+    const row = `[data-act="edit"][data-i="${draft.id}"]`;
+    const top = $(row)?.getBoundingClientRect().top;
+    const mainScroll = $('main').scrollTop;
+    modal.close();
+    drawTable(true);
+    $('main').scrollTop = mainScroll;
+    const updated = $(row);
+    if(updated && top != null){
+      $('.table').scrollTop += updated.getBoundingClientRect().top - top;
+      updated.focus({preventScroll:true});
+    }
+  }else{
+    modal.close();
+    show();
+  }
+  notify();
 }
 function resetList(){
   filter={ids:[],lo:'',hi:'',range:false};query='';limit=7;
