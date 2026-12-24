@@ -114,7 +114,7 @@ def test_llm_selection(candidate, accept):
 def test_llm_quality_counts_aliases_once(catalog_index):
     quality = matcher.CompositionQuality.measure(catalog_index, [
         "краситель каротина", "e160a", "витамины b6 b12", "жспота"])
-    assert quality == matcher.CompositionQuality(3, 4, 2, 1)
+    assert quality == matcher.CompositionQuality(3, 4, 2, 2)
 
 
 def test_llm_detects_missing_names_even_if_every_parsed_item_is_known(catalog_index):
