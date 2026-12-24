@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from app import ocr
 from app.embed import embed, vec
-from support import M, scan, srs, upload, users
+from support import API, M, scan, srs, upload, user, users
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +75,8 @@ def test_restore(isolated, client, uid, tmp_path):
     pg = Path(os.environ["FOODQA_PG_BIN"])
     backup = tmp_path / "copy.dump"
     scan(client, uid)
+    blocked = client.put(API + f"admin/users/{uid}", headers=user(42), json={"blocked": True})
+    assert blocked.is_success
     subprocess.run([pg / "pg_dump", "-Fc", "-f", backup, "lab_evidence"], check=True)
     subprocess.run([pg / "createdb", "lab_restore"], check=True)
     subprocess.run([pg / "pg_restore", "--exit-on-error", "-d", "lab_restore", backup], check=True)
@@ -92,6 +94,7 @@ def test_restore(isolated, client, uid, tmp_path):
                     "ingredient_category_link",
                     "ingredient_alias",
                     "users",
+                    "blocked_users",
                     "assessment",
                     "assessment_item",
                 )
