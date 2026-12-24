@@ -92,6 +92,19 @@ def test_admin_screen_category_save_and_reload(panel):
     expect(row.locator("b")).to_have_text("55")
 
 
+def save_ingredient(panel):
+    # При отдельном запуске UI первый запрос загружает модель синонимов.
+    # Сетевое ожидание и проверка реакции интерфейса имеют разные пределы.
+    with panel.expect_response(
+        lambda r: r.request.method == "POST" and r.url.endswith(API + "admin/ingredient"),
+        timeout=60_000,
+    ) as pending:
+        action(panel, "save").click()
+    response = pending.value
+    assert response.ok, f"POST /admin/ingredient: HTTP {response.status} {response.text()}"
+    expect(panel.locator("dialog")).to_be_hidden()
+
+
 def test_admin_screen_create_edit_and_bulk_remove(panel):
     action(panel, "list").click()
     for name in ("Пробник ванильный", "Пробник лимонный"):
@@ -102,14 +115,13 @@ def test_admin_screen_create_edit_and_bulk_remove(panel):
         panel.locator(".choices input").check()
         action(panel, "done").click()
         panel.fill("#penalty", "7")
-        action(panel, "save").click()
-        expect(panel.locator("dialog")).not_to_be_visible()
+        save_ingredient(panel)
     panel.fill("#query", "Пробник")
     rows = action(panel, "edit")
     expect(rows).to_have_count(2)
     rows.first.click()
     panel.fill("#penalty", "14")
-    action(panel, "save").click()
+    save_ingredient(panel)
     expect(rows.first.locator("b").last).to_have_text("14")
     action(panel, "delete").click()
     rows.first.click()
