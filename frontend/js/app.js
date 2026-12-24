@@ -7,6 +7,21 @@ if (tg) { tg.ready(); tg.expand(); }
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const H = {"Content-Type":"application/json","X-Telegram-Init-Data": tg ? tg.initData : "","X-Dev-User": new URLSearchParams(location.search).get("dev")||""};
 
+// Проверяем доступ при открытии и при возврате в Mini App.
+async function checkAccess(){
+  if(!API_BASE || !(H["X-Dev-User"] || H["X-Telegram-Init-Data"]))return;
+  try{
+    const response=await fetch(API_BASE+"/api/v1/me",{headers:H,cache:"no-store"});
+    if(response.status===403){
+      document.querySelectorAll(".screen,.modal").forEach(el=>el.inert=true);
+      alertBox("Доступ заблокирован","Обратитесь к администратору FoodQA.",[["Проверить снова",()=>location.reload()]]);
+      $("#mAlert").inert=false;
+    }
+  }catch{ /* Об ошибке соединения сообщит сам запрос оценки. */ }
+}
+window.addEventListener("pageshow",checkAccess);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAccess()});
+
 /* ===== Справочник (демо-режим; на бэке — PostgreSQL, тот же файл заливается командой app.seed) ===== */
 const ING = window.INGREDIENTS || [];   // data/ingredients.js
 const CATS = {}; ING.forEach(r => (CATS[r.c] = CATS[r.c] || []).push(r.p));
