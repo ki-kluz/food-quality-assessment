@@ -44,7 +44,7 @@ def buttons(uid: int, admin_only=False, *, assigned=False):
     return types.InlineKeyboardMarkup(inline_keyboard=[[button] for button in row])
 
 
-@dp.message(Command("admin"))
+@dp.message(Command("admin", "adm"))
 async def admin(m: types.Message):
     if m.chat.type != "private" or not m.from_user or not await has_panel(m.from_user.id):
         return await m.answer("Панель доступна только администраторам в личном чате с ботом.")
