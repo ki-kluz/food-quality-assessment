@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from . import matcher
 from .auth import admin_user
+from .config import ADMIN_IDS
 from .embed import embed, vec
 
 router = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(admin_user)])
@@ -26,6 +27,10 @@ class Ingredient(BaseModel):
     p: float = Field(ge=0, le=100)
     aliases: list[str] = Field(default_factory=list, max_length=500)
     code: str = Field(default="", max_length=16)
+
+
+class Access(BaseModel):
+    blocked: bool
 
 
 def clean(value):
@@ -121,3 +126,26 @@ async def remove(request: Request, ids: list[int]):
         await db.execute("DELETE FROM ingredient_category_link WHERE ingredient_id=ANY($1::bigint[])", ids)
     matcher.reset()
     return {"ok": True}
+
+
+@router.get("/users")
+async def users(request: Request, uid: int = Depends(admin_user)):
+    rows = await request.app.state.pool.fetch("""
+        SELECT u.telegram_id, b.telegram_id IS NOT NULL
+        FROM users u LEFT JOIN blocked_users b USING(telegram_id) ORDER BY u.telegram_id""")
+    return [{"id": str(x), "me": x == uid, "admin": x in ADMIN_IDS, "blocked": blocked and x not in ADMIN_IDS}
+            for x, blocked in rows]
+
+
+@router.put("/users/{tgid}")
+async def access(tgid: int, data: Access, request: Request):
+    if tgid in ADMIN_IDS:
+        raise HTTPException(403, "Нельзя ограничить доступ администратора")
+    async with request.app.state.pool.acquire() as db, db.transaction():
+        if not await db.fetchval("SELECT 1 FROM users WHERE telegram_id=$1 FOR UPDATE", tgid):
+            raise HTTPException(404, "Пользователь не найден")
+        if data.blocked:
+            await db.execute("INSERT INTO blocked_users VALUES($1) ON CONFLICT DO NOTHING", tgid)
+        else:
+            await db.execute("DELETE FROM blocked_users WHERE telegram_id=$1", tgid)
+    return data
