@@ -32,7 +32,7 @@ def test_admin_screen_periods_on_narrow_phone(panel):
         tab.click()
         expect(tab).to_have_attribute("aria-pressed", "true")
         expect(panel.locator(".stats .panel h3")).to_have_text("Оценки по " + unit)
-        bars = panel.locator(".bars i").count()
+        bars = panel.locator(".bars button, .bars .empty-bar").count()
         if i < 2:
             assert bars == (24, 30)[i]
         else:

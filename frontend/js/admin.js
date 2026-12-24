@@ -72,22 +72,47 @@ function notify(msg='Изменения применены'){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>out.hidden=true,2000);
 }
+document.addEventListener('pointerdown',e=>{
+  const tip=view.querySelector('.bar-tip');
+  if(tip&&!e.target.closest('.bars button'))tip.hidden=true;
+});
 function showStats(){
   const [total,users,name,count,unit,max,labels,values,axis]=stats[period];
   const steps=period===2?4:3;
-  const sum=values.reduce((a,b)=>a+b);
+  const sum=values.reduce((a,b)=>a+b,0);
   let running=0;
   const bars=values.map((v,i)=>{
     const y=!demo?v:Math.round((running+v)*total/sum)-Math.round(running*total/sum);
     running+=v;
-    return `<i title="${axis?axis[i]:period?i+1:i} · ${fmt(y)}" style="height:${100*y/max}%"></i>`;
+    if(!y)return '<span class="empty-bar" aria-hidden="true"></span>';
+    const label=axis?axis[i]:String(period?i+1:i).padStart(2,'0');
+    const when=period===0?label+':00–'+label+':59':period===1?(axis?label:label+' число'):
+      title(new Intl.DateTimeFormat('ru',{month:'long'}).format(new Date(2000,Number(label.slice(0,2))-1,1)))+
+      (axis?' 20'+label.slice(3):'');
+    const word={one:'оценка',few:'оценки',many:'оценок'}[new Intl.PluralRules('ru').select(y)];
+    return `<button type="button" aria-label="${esc(when)} · ${fmt(y)} ${word}"><i style="height:${100*y/max}%"></i></button>`;
   }).join('');
   view.innerHTML=`<div class="stats">${segment('period',['За день','За месяц','За всё время'],period)}
     <div class="counts"><div><strong>${fmt(total)}</strong>Оценки</div><div><strong>${fmt(users)}</strong>Пользователи</div></div>
     <div class="panel" style="min-height:auto"><h3>Оценки по ${unit}</h3>
     <div class="chart"><div class="grid">${Array.from({length:steps+1},(_,i)=>`<div><span>${fmt(max-i*max/steps)}</span></div>`).join('')}</div>
-    <div class="bars">${bars}</div><div class="ticks">${labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>
+    <div class="bars">${bars}<span class="bar-tip" aria-hidden="true" hidden></span></div><div class="ticks">${labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>
     <div class="highlight"><h3>Чаще всего снижает оценку</h3><div class="spread"><strong>${name}</strong>${count?'В '+fmt(count)+' из '+fmt(total):'Пока нет штрафов'}</div></div></div>`;
+  const plot=view.querySelector('.bars'), tip=plot.querySelector('.bar-tip');
+  function reveal(bar){
+    tip.textContent=bar.getAttribute('aria-label');
+    tip.hidden=false;
+    const center=bar.offsetLeft+bar.offsetWidth/2;
+    tip.style.left=Math.max(0,Math.min(center-tip.offsetWidth/2,plot.clientWidth-tip.offsetWidth))+'px';
+    tip.style.bottom=Math.min(plot.clientHeight,bar.firstElementChild.offsetHeight+7)+'px';
+  }
+  for(const bar of plot.querySelectorAll('button')){
+    bar.onpointerenter=e=>{if(e.pointerType==='mouse')reveal(bar)};
+    bar.onpointerleave=e=>{if(e.pointerType==='mouse')tip.hidden=true};
+    bar.onfocus=bar.onclick=()=>reveal(bar);
+    bar.onblur=()=>tip.hidden=true;
+    bar.onkeydown=e=>{if(e.key==='Escape')tip.hidden=true};
+  }
 }
 function show(){
   $('main').scrollTop=0;
