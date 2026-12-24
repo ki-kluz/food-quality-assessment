@@ -2,8 +2,8 @@
 @font-face{font-family:Nunito;src:url(../assets/Nunito.ttf);font-weight:200 1000}
 *{box-sizing:border-box}
 :root{--ink:#103e66;--green:#77a633;--pale:#eef5df;--red:#e0564d;--line:#dce1e4;--edge:1.6px solid var(--ink);--hand:600 19px/1.08 Caveat,"Segoe Print",sans-serif}
-body{margin:0;background:#192e3d;color:var(--ink);font:500 15px/1.3 Nunito,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100dvh}
-main{width:min(390px,100vw);height:min(844px,100dvh);overflow:auto;scrollbar-width:none;background:white;position:relative;isolation:isolate;padding:calc(8px + env(safe-area-inset-top)) 12px 26px}
+body{margin:0;background:#edf1ea;color:var(--ink);font:500 15px/1.3 Nunito,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100dvh}
+main{box-shadow:0 0 30px rgba(0,0,0,.08);width:min(390px,100vw);height:min(844px,100dvh);overflow:auto;scrollbar-width:none;background:white;position:relative;isolation:isolate;padding:calc(8px + env(safe-area-inset-top)) 12px 26px}
 main:before{content:"";position:absolute;inset:0;z-index:-1;background:url(../assets/bg/history-bottom.webp) center 12px/100% auto no-repeat,url(../assets/bg/history-top.webp) center bottom/100% auto no-repeat}
 button,input,a,select{font:inherit;color:inherit;min-width:0}
 button,a,input{background:white;border:var(--edge);border-radius:40px;padding:8px 12px}
@@ -14,9 +14,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #90ba
 input{width:100%;height:42px}
 input::placeholder{color:#56738b}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--green);margin:0;flex:none}
-.back,h1,h2,.action,h3{font:var(--hand);text-transform:uppercase}
-.back{min-height:33px;padding:3px 10px;font-size:16px;gap:6px;margin-left:-5px}
-.back img{width:22px}
+h1,h2,.action,h3{font:var(--hand);text-transform:uppercase}
 h1{background:white;text-align:center;border:var(--edge);border-radius:40px;font-size:clamp(19px,5.9vw,24px);width:fit-content;padding:8px 18px;margin:24px auto 18px}
 nav,.switch,.row,.spread,.counts,.tools,.field,.caption{display:flex;align-items:center;gap:9px}
 nav,.switch,.counts{gap:0}
@@ -148,3 +146,4 @@ output{position:fixed;top:15px;pointer-events:none;border-radius:25px;padding:10
   .ingredients .head>:nth-child(3){font-size:12px;font-weight:500}
 }
 
+@media (min-width:600px){main{border-radius:30px;box-shadow:0 8px 40px rgba(0,0,0,.15)}}

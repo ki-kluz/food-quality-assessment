@@ -405,7 +405,6 @@ async function handleClick(b){
 async function init(){
   if(!demo){
     document.title='Панель администратора · FoodQA';
-    $('.back').href='index.html'+(params.has('dev')?'?dev='+encodeURIComponent(params.get('dev')):'')+location.hash;
     tg?.ready();tg?.expand();
     $('nav').hidden=true;
     view.textContent='Загрузка…';
