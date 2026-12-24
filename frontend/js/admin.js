@@ -131,6 +131,7 @@ function drawTable(keep=false){
     head=['tgID','Статус','Роль'];
     rows=people.filter(x=>String(x.id).includes(userQuery.trim())).map(x=>`<div class="account">
       <div class="line person"><b>${x.id}</b><span class="${x.blocked?'blocked':''}">${x.blocked?'Заблокирован':'Активен'}</span><div>${x.me||x.admin?'Администратор':'Пользователь'}</div></div>
+      ${!x.me&&!x.blocked&&(demo||x.can_manage_role)?button('role',x.admin?'Снять права администратора':'Назначить админом','action '+(x.admin?'danger':'ok'),`data-i="${x.id}"`):''}
       ${x.me?'<p>Ваша учётная запись</p>':x.admin?'':button('block',x.blocked?'Снять ограничение':'Заблокировать доступ','action '+(x.blocked?'ok':'danger'),`data-i="${x.id}"`)}</div>`);
   } else {
     head=['Категория','Вес, %'];
@@ -324,6 +325,20 @@ async function handleClick(b){
     case 'remove':
       if(!demo)await api('remove',[...selected]);
       items=items.filter(x=>!selected.has(x.id));modal.close();changePage('list');return notify();
+    case 'role':{
+      const x=people.find(p=>p.id===id);
+      return confirmAction(x.admin?'Снять права администратора?':'Назначить админом?',
+        'tgID '+id,x.admin?'Снять права':'Назначить','saveRole',id,!x.admin);
+    }
+    case 'saveRole':{
+      const x=people.find(p=>p.id===+modal.dataset.id);
+      const admin=!x.admin;
+      if(!demo)await api('users/'+x.id+'/role',{admin},'PUT');
+      x.admin=admin;
+      modal.close();
+      drawTable(true);
+      return notify(admin?'Администратор назначен':'Права сняты');
+    }
     case 'block':{
       const x=people.find(p=>p.id===id);
       if(!x.me)confirmAction(x.blocked?'Снять ограничение?':'Заблокировать доступ?','tgID '+id,x.blocked?'Разблокировать':'Заблокировать','toggleBlock',id,x.blocked);
@@ -334,6 +349,13 @@ async function handleClick(b){
       if(!x.me&&!x.admin){
         if(!demo)await api('users/'+x.id,{blocked:!x.blocked},'PUT');
         x.blocked=!x.blocked;
+        // The server also recalculates can_manage_role after unblocking.
+        if(!demo&&!x.blocked){
+          modal.close();
+          drawTable(true);
+          await refresh('users');
+          return drawTable(true);
+        }
       }
       modal.close();drawTable(true);return;
     }
