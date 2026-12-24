@@ -34,8 +34,8 @@ app.include_router(admin_router)
 
 @app.get("/api/v1/me")
 async def me(uid: int = Depends(current_user)):
-    from .config import ADMIN_IDS
-    return {"admin": uid in ADMIN_IDS}
+    from .auth import is_admin
+    return {"admin": await is_admin(app.state.pool, uid)}
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 pool = lambda: app.state.pool
 

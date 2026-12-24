@@ -72,22 +72,47 @@ function notify(msg='Изменения применены'){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>out.hidden=true,2000);
 }
+document.addEventListener('pointerdown',e=>{
+  const tip=view.querySelector('.bar-tip');
+  if(tip&&!e.target.closest('.bars button'))tip.hidden=true;
+});
 function showStats(){
   const [total,users,name,count,unit,max,labels,values,axis]=stats[period];
   const steps=period===2?4:3;
-  const sum=values.reduce((a,b)=>a+b);
+  const sum=values.reduce((a,b)=>a+b,0);
   let running=0;
   const bars=values.map((v,i)=>{
     const y=!demo?v:Math.round((running+v)*total/sum)-Math.round(running*total/sum);
     running+=v;
-    return `<i title="${axis?axis[i]:period?i+1:i} · ${fmt(y)}" style="height:${100*y/max}%"></i>`;
+    if(!y)return '<span class="empty-bar" aria-hidden="true"></span>';
+    const label=axis?axis[i]:String(period?i+1:i).padStart(2,'0');
+    const when=period===0?label+':00–'+label+':59':period===1?(axis?label:label+' число'):
+      title(new Intl.DateTimeFormat('ru',{month:'long'}).format(new Date(2000,Number(label.slice(0,2))-1,1)))+
+      (axis?' 20'+label.slice(3):'');
+    const word={one:'оценка',few:'оценки',many:'оценок'}[new Intl.PluralRules('ru').select(y)];
+    return `<button type="button" aria-label="${esc(when)} · ${fmt(y)} ${word}"><i style="height:${100*y/max}%"></i></button>`;
   }).join('');
   view.innerHTML=`<div class="stats">${segment('period',['За день','За месяц','За всё время'],period)}
     <div class="counts"><div><strong>${fmt(total)}</strong>Оценки</div><div><strong>${fmt(users)}</strong>Пользователи</div></div>
     <div class="panel" style="min-height:auto"><h3>Оценки по ${unit}</h3>
     <div class="chart"><div class="grid">${Array.from({length:steps+1},(_,i)=>`<div><span>${fmt(max-i*max/steps)}</span></div>`).join('')}</div>
-    <div class="bars">${bars}</div><div class="ticks">${labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>
+    <div class="bars">${bars}<span class="bar-tip" aria-hidden="true" hidden></span></div><div class="ticks">${labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>
     <div class="highlight"><h3>Чаще всего снижает оценку</h3><div class="spread"><strong>${name}</strong>${count?'В '+fmt(count)+' из '+fmt(total):'Пока нет штрафов'}</div></div></div>`;
+  const plot=view.querySelector('.bars'), tip=plot.querySelector('.bar-tip');
+  function reveal(bar){
+    tip.textContent=bar.getAttribute('aria-label');
+    tip.hidden=false;
+    const center=bar.offsetLeft+bar.offsetWidth/2;
+    tip.style.left=Math.max(0,Math.min(center-tip.offsetWidth/2,plot.clientWidth-tip.offsetWidth))+'px';
+    tip.style.bottom=Math.min(plot.clientHeight,bar.firstElementChild.offsetHeight+7)+'px';
+  }
+  for(const bar of plot.querySelectorAll('button')){
+    bar.onpointerenter=e=>{if(e.pointerType==='mouse')reveal(bar)};
+    bar.onpointerleave=e=>{if(e.pointerType==='mouse')tip.hidden=true};
+    bar.onfocus=bar.onclick=()=>reveal(bar);
+    bar.onblur=()=>tip.hidden=true;
+    bar.onkeydown=e=>{if(e.key==='Escape')tip.hidden=true};
+  }
 }
 function show(){
   $('main').scrollTop=0;
@@ -97,7 +122,7 @@ function show(){
     const active=filter.ids.length||filter.lo!==''||filter.hi!=='';
     view.innerHTML=`<div class="row">${search('query','ID или ингредиент',query)}${button('filter','Фильтры','action '+(active?'primary':''),'style="flex:none"')}</div>
       <div class="tools"><b id="total"></b>${button('categories','Категории и веса','action')}</div>
-      <div class="panel" id="table"></div>
+      <div class="panel ingredients" id="table"></div>
       <div class="row footer">${selecting?button('cancelDelete','Отмена','action'):button('add','+ Добавить','action primary')}${button('delete','Удалить','action danger')}</div>`;
   } else if(page==='users'){
     view.innerHTML=search('userQuery','Поиск по tgID',userQuery)+'<div class="panel people" id="table"></div>';
@@ -131,6 +156,7 @@ function drawTable(keep=false){
     head=['tgID','Статус','Роль'];
     rows=people.filter(x=>String(x.id).includes(userQuery.trim())).map(x=>`<div class="account">
       <div class="line person"><b>${x.id}</b><span class="${x.blocked?'blocked':''}">${x.blocked?'Заблокирован':'Активен'}</span><div>${x.me||x.admin?'Администратор':'Пользователь'}</div></div>
+      ${!x.me&&!x.blocked&&(demo||x.can_manage_role)?button('role',x.admin?'Снять права администратора':'Назначить админом','action '+(x.admin?'danger':'ok'),`data-i="${x.id}"`):''}
       ${x.me?'<p>Ваша учётная запись</p>':x.admin?'':button('block',x.blocked?'Снять ограничение':'Заблокировать доступ','action '+(x.blocked?'ok':'danger'),`data-i="${x.id}"`)}</div>`);
   } else {
     head=['Категория','Вес, %'];
@@ -229,7 +255,23 @@ async function saveIngredient(){
   const saved=demo?draft:await api('ingredient',draft);
   if(draft.id) items[items.findIndex(x=>x.id===draft.id)]=saved;
   else {items.unshift(demo?{...draft,id:nextId++}:saved);resetList()}
-  modal.close(); show(); notify();
+  if(draft.id){
+    const row = `[data-act="edit"][data-i="${draft.id}"]`;
+    const top = $(row)?.getBoundingClientRect().top;
+    const mainScroll = $('main').scrollTop;
+    modal.close();
+    drawTable(true);
+    $('main').scrollTop = mainScroll;
+    const updated = $(row);
+    if(updated && top != null){
+      $('.table').scrollTop += updated.getBoundingClientRect().top - top;
+      updated.focus({preventScroll:true});
+    }
+  }else{
+    modal.close();
+    show();
+  }
+  notify();
 }
 function resetList(){
   filter={ids:[],lo:'',hi:'',range:false};query='';limit=7;
@@ -324,6 +366,20 @@ async function handleClick(b){
     case 'remove':
       if(!demo)await api('remove',[...selected]);
       items=items.filter(x=>!selected.has(x.id));modal.close();changePage('list');return notify();
+    case 'role':{
+      const x=people.find(p=>p.id===id);
+      return confirmAction(x.admin?'Снять права администратора?':'Назначить админом?',
+        'tgID '+id,x.admin?'Снять права':'Назначить','saveRole',id,!x.admin);
+    }
+    case 'saveRole':{
+      const x=people.find(p=>p.id===+modal.dataset.id);
+      const admin=!x.admin;
+      if(!demo)await api('users/'+x.id+'/role',{admin},'PUT');
+      x.admin=admin;
+      modal.close();
+      drawTable(true);
+      return notify(admin?'Администратор назначен':'Права сняты');
+    }
     case 'block':{
       const x=people.find(p=>p.id===id);
       if(!x.me)confirmAction(x.blocked?'Снять ограничение?':'Заблокировать доступ?','tgID '+id,x.blocked?'Разблокировать':'Заблокировать','toggleBlock',id,x.blocked);
@@ -334,6 +390,13 @@ async function handleClick(b){
       if(!x.me&&!x.admin){
         if(!demo)await api('users/'+x.id,{blocked:!x.blocked},'PUT');
         x.blocked=!x.blocked;
+        // The server also recalculates can_manage_role after unblocking.
+        if(!demo&&!x.blocked){
+          modal.close();
+          drawTable(true);
+          await refresh('users');
+          return drawTable(true);
+        }
       }
       modal.close();drawTable(true);return;
     }
@@ -342,7 +405,6 @@ async function handleClick(b){
 async function init(){
   if(!demo){
     document.title='Панель администратора · FoodQA';
-    $('.back').href='index.html'+(params.has('dev')?'?dev='+encodeURIComponent(params.get('dev')):'')+location.hash;
     tg?.ready();tg?.expand();
     $('nav').hidden=true;
     view.textContent='Загрузка…';

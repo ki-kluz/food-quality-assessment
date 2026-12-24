@@ -24,6 +24,8 @@ services:
   bot:
     build: {context: ., dockerfile: backend/Dockerfile}
     env_file: .env
+    environment:
+      PGPASSWORD: "${POSTGRES_PASSWORD:-}"
     command: python bot.py
     profiles: [bot]                 # необязательный: стартует только когда его вызвали явно (см. README)
     depends_on: [api]

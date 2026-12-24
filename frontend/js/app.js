@@ -161,8 +161,13 @@ function correctEditor(typing=false){
     const value=romanText(m);
     if(value!==m[0]) ta.setRangeText(value,m.index,m.index+m[0].length,"preserve");
   }
+  // Восстанавливаем название, если редактор уже разделил его запятой.
+  for(const m of [...ta.value.matchAll(/(?<![\p{L}\p{N}_])экстракт(\s*,\s*)лаванды(?![\p{L}\p{N}_])/giu)].reverse()){
+    const start=m.index+"экстракт".length;
+    ta.setRangeText(" ",start,start+m[1].length,"preserve");
+  }
   // Как в pipeline.normalize, объединяем категорию с названием красителя.
-  for(const m of [...ta.value.matchAll(/(^|[^\p{L}\p{N}_])(краситель)(\s*,\s*)(?=каротин[аы]?(?![\p{L}\p{N}_]))/giu)].reverse()){
+  for(const m of [...ta.value.matchAll(/(^|[^\p{L}\p{N}_])(краситель)(\s*,\s*)(?=(?:каротин[аы]?|экстракт\s+паприки)(?![\p{L}\p{N}_]))/giu)].reverse()){
     const start=m.index+m[1].length+m[2].length;
     ta.setRangeText(" ",start,start+m[3].length,"preserve");
   }
@@ -223,7 +228,7 @@ function normalize(t){
     t=t.slice(0,m.index); break;
   }
   t=t.replace(vitaminList,(all,name,inner,plain,i,s)=>groupVitamins(name,inner||plain,s.slice(i+all.length)));
-  t=t.replace(/(^|[^а-я])краситель\s*[:,]\s*(каротин[аы]?)(?![а-я])/gu,"$1краситель $2");
+  t=t.replace(/(^|[^а-я])краситель\s*[:,]\s*(каротин[аы]?|экстракт\s+паприки)(?![а-я])/gu,"$1краситель $2");
   const dot = t.match(/[а-яa-z]{4}\.\s+[а-яa-z]/); if (dot) t = t.slice(0, dot.index + 4);   // конец перечня: «…каротины. Натуральный кофеин…»
   t = t.replace(/;/g, ",").replace(/[}\]]/g, ")");
   return t.replace(/[^a-zа-я0-9\s,\-():]/g," ").replace(/\s+/g," ").trim();

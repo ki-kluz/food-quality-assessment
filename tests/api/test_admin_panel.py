@@ -11,8 +11,9 @@ def test_user_access(client, uid):
         assert client.get(ADMIN + path).status_code == 401
         assert client.get(ADMIN + path, headers=user(uid)).status_code == 403
     rows = client.get(ADMIN + "users", headers=ROOT).json()
-    assert all(set(r) == {"id","admin","me","blocked"} for r in rows)
-    assert any(r["id"] == str(uid) for r in rows)
+    assert all(set(r) == {"id","admin","me","blocked","can_manage_role"} for r in rows)
+    assert any(r["id"] == str(uid) and r["can_manage_role"] is True for r in rows)
+    assert any(r["me"] and r["can_manage_role"] is False for r in rows)
     assert client.put(ADMIN+"users/42", headers=ROOT, json={"blocked":True}).status_code == 403
     for blocked in (True,False):
         assert client.put(ADMIN+f"users/{uid}",headers=ROOT,json={"blocked":blocked}).is_success

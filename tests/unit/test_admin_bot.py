@@ -13,6 +13,7 @@ URL = "https://foodqa.example.test/"
 @pytest.fixture(autouse=True)
 def config(monkeypatch):
     monkeypatch.setattr(bot, "ADMIN_IDS", {42, 84})
+    monkeypatch.setattr(bot.asyncpg, "connect", AsyncMock(side_effect=OSError))
     monkeypatch.setattr(bot, "webapp_url", lambda: URL)
 
 
