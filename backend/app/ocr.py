@@ -254,7 +254,6 @@ def run_ocr(data: bytes) -> tuple[str, float]:
     txt = correct(best[0])
     q = _quality(txt)
     log.info("OCR выбран вариант %s", best[3])
-    log.info("OCR сырой текст: %s", txt)
     # уверенность для интерфейса: смесь уверенности самой модели и доли «осмысленных» слов
     return txt, round(min(1.0, 0.5 * best[1] + 0.5 * q), 2)
 
@@ -297,7 +296,6 @@ def run_ocr_multi(data: bytes) -> tuple[list[str], float]:
             t0 = time.perf_counter()
             t_tess = correct(_tess(img))
             log.info("OCR tesseract: %d символов, %.1f с", len(t_tess), time.perf_counter() - t0)
-            log.info("OCR tesseract сырой текст: %s", t_tess)
             if t_tess.strip():
                 texts.append(t_tess)
                 conf = conf or 0.5                               # EasyOCR ничего не дал, а Tesseract прочитал

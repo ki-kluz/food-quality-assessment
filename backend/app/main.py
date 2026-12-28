@@ -2,13 +2,17 @@ import asyncio, asyncpg, pathlib, json, logging, re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
 from .admin import router as admin_router
+from .stats import router as stats_router
+from .matches import router as matches_router
+from .profile import router as profile_router
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from . import service, llm, matcher, pipeline as P
 from .auth import current_user, admin_user
 from .catalog import upsert
-from .config import SCHEMA_FILE, STATIC_DIR, INGREDIENTS_JS, DATABASE_URL, MAX_IMAGE, LLM_API_KEY, BOT_TOKEN, DEV_MODE, LLM_CLEAN, LLM_CLEAN_BELOW, UNRATED_SHARE
+from .schema import initialize
+from .config import STATIC_DIR, INGREDIENTS_JS, DATABASE_URL, MAX_IMAGE, LLM_API_KEY, BOT_TOKEN, DEV_MODE, LLM_CLEAN, LLM_CLEAN_BELOW, UNRATED_SHARE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("foodqa")
@@ -25,12 +29,15 @@ async def lifespan(app):
         log.warning("DEV_MODE=true: заголовок X-Dev-User принимается без подписи. Для боевого режима выключите.")
     app.state.pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
     async with app.state.pool.acquire() as c:
-        await c.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        await initialize(c)
     yield
     await app.state.pool.close()
 
 app = FastAPI(title="FoodQA", lifespan=lifespan)
 app.include_router(admin_router)
+app.include_router(stats_router)
+app.include_router(matches_router)
+app.include_router(profile_router)
 
 @app.get("/api/v1/me")
 async def me(uid: int = Depends(current_user)):

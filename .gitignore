@@ -53,3 +53,4 @@ venv/
 pgdata/
 *.sql
 !/db/schema.sql
+!/db/profile_links.sql

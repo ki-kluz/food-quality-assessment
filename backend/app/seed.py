@@ -2,8 +2,9 @@
     docker compose exec api python -m app.seed
 Повторный запуск безопасен: записи обновляются."""
 import asyncio, asyncpg, json, pathlib, re
-from .config import DATABASE_URL, SCHEMA_FILE, INGREDIENTS_JS
+from .config import DATABASE_URL, INGREDIENTS_JS
 from .catalog import upsert
+from .schema import initialize, initial_links
 
 SRC = INGREDIENTS_JS
 
@@ -16,7 +17,8 @@ def load():
 async def main():
     recs = load()
     conn = await asyncpg.connect(DATABASE_URL)
-    await conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+    await initialize(conn)
+    fresh = not await conn.fetchval("SELECT EXISTS (SELECT FROM ingredient)")
     for i, r in enumerate(recs, 1):
         await upsert(conn, {"name": r["n"], "category": r["c"], "penalty": r["p"], "aliases": r["a"]})
         if i % 50 == 0:
@@ -36,6 +38,8 @@ async def main():
         "финиковая паста", "паста финиковая", "сироп виноградный",
         "виноградный сок концентрированный",
     ])
+    if fresh:
+        await initial_links(conn)
     print("seeded", len(recs), "ингредиентов")
     await conn.close()
 

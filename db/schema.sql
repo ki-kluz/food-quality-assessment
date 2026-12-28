@@ -38,3 +38,39 @@ CREATE TABLE IF NOT EXISTS assessment_item(
   parent_item_id bigint REFERENCES assessment_item(id) ON DELETE CASCADE, position int NOT NULL,
   name varchar(255) NOT NULL, matched_name varchar(255), category_names text[] NOT NULL DEFAULT '{}',
   similarity real, penalty float8, ingredient_id bigint REFERENCES ingredient(id));
+
+-- FoodQA 1.3. Признаки профиля независимы от категорий расчёта.
+CREATE TABLE IF NOT EXISTS allergens(
+  id bigserial PRIMARY KEY, name varchar(100) NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS restrictions(
+  id bigserial PRIMARY KEY, name varchar(100) NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS ingredient_allergens(
+  ingredient_id bigint REFERENCES ingredient(id) ON DELETE CASCADE,
+  allergen_id bigint REFERENCES allergens(id) ON DELETE CASCADE,
+  PRIMARY KEY(ingredient_id, allergen_id));
+CREATE TABLE IF NOT EXISTS ingredient_restrictions(
+  ingredient_id bigint REFERENCES ingredient(id) ON DELETE CASCADE,
+  restriction_id bigint REFERENCES restrictions(id) ON DELETE CASCADE,
+  PRIMARY KEY(ingredient_id, restriction_id));
+CREATE TABLE IF NOT EXISTS user_allergens(
+  user_id bigint REFERENCES users(telegram_id) ON DELETE CASCADE,
+  allergen_id bigint REFERENCES allergens(id) ON DELETE CASCADE,
+  PRIMARY KEY(user_id, allergen_id));
+CREATE TABLE IF NOT EXISTS user_restrictions(
+  user_id bigint REFERENCES users(telegram_id) ON DELETE CASCADE,
+  restriction_id bigint REFERENCES restrictions(id) ON DELETE CASCADE,
+  PRIMARY KEY(user_id, restriction_id));
+CREATE TABLE IF NOT EXISTS user_unwanted_ingredients(
+  user_id bigint REFERENCES users(telegram_id) ON DELETE CASCADE,
+  ingredient_id bigint REFERENCES ingredient(id) ON DELETE CASCADE,
+  PRIMARY KEY(user_id, ingredient_id));
+CREATE INDEX IF NOT EXISTS assessment_item_scan_idx ON assessment_item(assessment_id, position);
+CREATE INDEX IF NOT EXISTS unwanted_ingredient_idx ON user_unwanted_ingredients(ingredient_id);
+
+INSERT INTO allergens(name)
+SELECT n FROM unnest(ARRAY['Молоко','Арахис','Яйца','Рыба','Орехи','Соя','Кунжут']) n
+WHERE NOT EXISTS (SELECT FROM allergens WHERE name=n) ON CONFLICT DO NOTHING;
+INSERT INTO restrictions(name)
+SELECT n FROM unnest(ARRAY['Лактоза','Глютен','Добавленный сахар','Кофеин',
+                           'Подсластители','Искусственные красители']) n
+WHERE NOT EXISTS (SELECT FROM restrictions WHERE name=n) ON CONFLICT DO NOTHING;
