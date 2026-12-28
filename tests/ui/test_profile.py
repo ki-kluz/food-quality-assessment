@@ -126,3 +126,42 @@ def test_profile_network(home):
     expect(home.locator("#pair .matches")).to_contain_text("недоступны")
     expect(home.locator(".pairHeading")).to_have_count(2)
     expect(home.locator(".verdict")).to_have_count(0)
+
+
+def test_profile_late_result(home):
+    configure(home)
+    pending = []
+    home.route("**/scans/*/matches", lambda route: pending.append(route), times=1)
+    scan(home, "молоко")
+    expect(home.locator("#single .matches")).to_contain_text("Проверяем")
+    home.click("#single [data-go=home]")
+    scan(home, "соль")
+    card = home.locator("#single .matches")
+    expect(card).to_contain_text("Совпадений не найдено")
+    with home.expect_response("**/scans/*/matches"):
+        pending[0].continue_()
+    expect(card).to_have_text("Совпадения с профилемСовпадений не найдено")
+
+
+def test_long_profile(home):
+    home.set_viewport_size({"width": 320, "height": 460})
+
+    def long_labels(route):
+        response = route.fetch()
+        data = response.json()
+        data["user"] = {"first_name": "А" * 100}
+        data["unwanted"][0]["name"] = "Б" * 200
+        route.fulfill(response=response, json=data)
+
+    home.route("**/profile", long_labels)
+    group = profile(home).last
+    group.locator("summary").click()
+    boxes = group.locator("input[type=checkbox]")
+    for n in range(22):
+        if n in (0, 1, 2, 5, 11, 21):
+            expect(group.locator("summary b")).to_have_text(str(n))
+            assert home.locator("#profile .sc").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        if n < 21:
+            boxes.nth(n).check()
+    group.locator(".reset").click()
+    expect(group.locator("summary b")).to_have_text("0")

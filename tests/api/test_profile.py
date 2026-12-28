@@ -119,3 +119,44 @@ def test_admin_features(client, uid):
     assert any(r["id"] == iid and r["archived"] for r in read(client, uid)["unwanted"])
     save(client, uid, EMPTY)
     assert client.put(PROFILE, headers=user(uid), json=dict(EMPTY, unwanted=[iid])).status_code == 422
+
+
+def test_explanation_without_preferences(client, uid, monkeypatch):
+    from app import llm
+
+    save(client, uid, selection(client, uid))
+    scan_result = scan(client, uid)
+    sent = []
+
+    async def explain(payload):
+        sent.append(payload)
+        return "Пояснение"
+
+    monkeypatch.setattr(llm, "explain", explain)
+    path = API + f"scans/{scan_result['id']}/"
+    assert client.get(path + "matches", headers=user(uid)).json()["matches"]
+    for _ in range(2):
+        assert client.post(path + "explain", headers=user(uid)).is_success
+    assert sent == [scan_result]
+    assert len(history(client, uid)) == 1
+
+
+def test_profile_signed_identity(client, uid, sql):
+    import hashlib
+    import hmac
+    import json
+    import time
+    from urllib.parse import urlencode
+
+    from app import auth
+
+    person = {"first_name": "Анна", "username": "test", "photo_url": "https://example.org/photo"}
+    fields = {"auth_date": str(int(time.time())), "user": json.dumps(dict(person, id=uid))}
+    key = hmac.digest(b"WebAppData", auth.BOT_TOKEN.encode(), hashlib.sha256)
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    fields["hash"] = hmac.digest(key, check.encode(), hashlib.sha256).hex()
+    header = {"X-Telegram-Init-Data": urlencode(fields)}
+    assert client.get(PROFILE, headers=header).json()["user"] == person
+    assert dict(sql("SELECT * FROM users WHERE telegram_id=$1", uid)[0]) == {"telegram_id": uid}
+    header["X-Telegram-Init-Data"] += "1"
+    assert client.get(PROFILE, headers=header).status_code == 401
