@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from . import matcher
 from .auth import admin_user, is_admin
 from .config import ADMIN_IDS
+from .profile import Selection, features, validate
 from .embed import embed, vec
 
 router = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(admin_user)])
@@ -27,6 +28,8 @@ class Ingredient(BaseModel):
     cats: list[int] = Field(min_length=1, max_length=100)
     p: float = Field(ge=0, le=100)
     aliases: list[str] = Field(default_factory=list, max_length=500)
+    allergens: Selection | None = None
+    restrictions: Selection | None = None
     code: str = Field(default="", max_length=16)
 
 
@@ -47,11 +50,13 @@ async def catalog(request: Request):
         cats = await db.fetch("SELECT id,name AS n,weight AS w FROM ingredient_category ORDER BY id")
         items = await db.fetch("""
             SELECT id,name AS n,base_penalty AS p,coalesce(e_number,'') AS code,
+              ARRAY(SELECT allergen_id FROM ingredient_allergens WHERE ingredient_id=i.id ORDER BY 1) allergens,
+              ARRAY(SELECT restriction_id FROM ingredient_restrictions WHERE ingredient_id=i.id ORDER BY 1) restrictions,
               ARRAY(SELECT category_id FROM ingredient_category_link WHERE ingredient_id=i.id ORDER BY category_id) cats,
               ARRAY(SELECT alias_text FROM ingredient_alias WHERE ingredient_id=i.id
                     AND NOT is_primary ORDER BY id) aliases
             FROM ingredient i WHERE NOT archived ORDER BY id""")
-    return {"categories": list(map(dict, cats)), "items": list(map(dict, items))}
+        return {**await features(db), "categories": list(map(dict, cats)), "items": list(map(dict, items))}
 
 
 @router.post("/category")
@@ -97,6 +102,16 @@ async def ingredient(request: Request, data: Ingredient):
                     WHERE id=$5 AND NOT archived RETURNING id""", name, data.p, bool(code), code or None, data.id)
                 if iid is None:
                     raise HTTPException(404, "Ингредиент уже удалён")
+            links = {}
+            for table in ("allergens", "restrictions"):
+                ids = getattr(data, table)
+                if ids is None:  # Клиент 1.2 не передаёт новые поля.
+                    continue
+                ids = sorted(set(ids))
+                await validate(db, table, ids)
+                await db.execute(f"DELETE FROM ingredient_{table} WHERE ingredient_id=$1", iid)
+                await db.execute(f"INSERT INTO ingredient_{table} SELECT $1, unnest($2::bigint[])", iid, ids)
+                links[table] = ids
             await db.execute("DELETE FROM ingredient_category_link WHERE ingredient_id=$1", iid)
             await db.executemany("INSERT INTO ingredient_category_link VALUES($1,$2)", [(iid,c) for c in cats])
             await db.execute("DELETE FROM ingredient_alias WHERE ingredient_id=$1 AND NOT(alias_text=ANY($2::text[]))",
@@ -114,7 +129,7 @@ async def ingredient(request: Request, data: Ingredient):
     except asyncpg.ForeignKeyViolationError:
         raise HTTPException(422, "Неизвестная категория")
     matcher.reset()
-    return {"id": iid, "n": name, "p": data.p, "code": code, "cats": cats, "aliases": names[1:]}
+    return {"id": iid, "n": name, "p": data.p, "code": code, "cats": cats, "aliases": names[1:], **links}
 
 
 @router.post("/remove")

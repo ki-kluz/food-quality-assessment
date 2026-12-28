@@ -92,3 +92,30 @@ def test_personal_matches(client, uid):
     assert check() == {"state": "checked", "matches": []}
     assert scan(client, uid, "абракадабра")["id"] is None
     assert len(history(client, uid)) == 2
+
+
+def test_admin_features(client, uid):
+    path = API + "admin/ingredient"
+    root = user(42)
+    prefs = selection(client, uid)
+    save(client, uid, prefs)
+    body = dict(n="сироп малиновый тестовый", aliases=["сироп проверочный"], p=8, cats=[1])
+    item = client.post(path, headers=root, json=body).json()
+    old = scan(client, uid, body["aliases"][0])
+    match = API + f"scans/{old['id']}/matches"
+    assert not client.get(match, headers=user(uid)).json()["matches"]
+    new = dict(item, allergens=prefs["allergens"], restrictions=prefs["restrictions"])
+    assert client.post(path, headers=user(uid), json=new).status_code == 403
+    assert client.post(path, headers=root, json=new).is_success
+    assert client.post(path, headers=root, json=item).is_success
+    invalid = dict(new, allergens=[], restrictions=[999999], p=89)
+    assert client.post(path, headers=root, json=invalid).status_code == 422
+    assert len(client.get(match, headers=user(uid)).json()["matches"][0]["reasons"]) == 2
+    assert scan(client, uid, body["aliases"][0])["score"] == old["score"]
+    iid = item["id"]
+    save(client, uid, dict(EMPTY, unwanted=[iid]))
+    assert client.post(API + "admin/remove", headers=root, json=[iid]).is_success
+    assert client.get(match, headers=user(uid)).json()["matches"]
+    assert any(r["id"] == iid and r["archived"] for r in read(client, uid)["unwanted"])
+    save(client, uid, EMPTY)
+    assert client.put(PROFILE, headers=user(uid), json=dict(EMPTY, unwanted=[iid])).status_code == 422
