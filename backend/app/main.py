@@ -2,6 +2,7 @@ import asyncio, asyncpg, pathlib, json, logging, re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
 from .admin import router as admin_router
+from .stats import router as stats_router
 from .matches import router as matches_router
 from .profile import router as profile_router
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +35,7 @@ async def lifespan(app):
 
 app = FastAPI(title="FoodQA", lifespan=lifespan)
 app.include_router(admin_router)
+app.include_router(stats_router)
 app.include_router(matches_router)
 app.include_router(profile_router)
 
