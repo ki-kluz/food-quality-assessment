@@ -34,6 +34,9 @@ async function refresh(tab){
   }else{
     const data=await api('catalog');
     categories=data.categories;items=data.items;
+    for(const key of ['allergens','restrictions']){
+      features[key]=data[key].map(({id,name})=>({id,n:name}));
+    }
   }
 }
 const $ = s => document.querySelector(s);
@@ -46,7 +49,8 @@ const button = (act,label,cls='',attrs='') => `<button type="button" data-act="$
 const closeButton = button('close','','clear','aria-label="Закрыть"');
 const search = (id,hint,val='') => `<div class="search"><input id="${id}" placeholder="${hint}" aria-label="${hint}" value="${esc(val)}">${button('clear','','clear',`aria-label="Очистить" ${val?'':'hidden'}`)}</div>`;
 const segment = (act,labels,selected) => '<div class="switch">'+labels.map((v,i)=>button(act,v,'',`data-i="${i}" aria-pressed="${selected===i}"`)).join('')+'</div>';
-const actions = (act,label,cls='primary') => `<div class="row footer">${button('close','Отмена','action')}${button(act,label,'action '+cls)}</div>`;
+const actions = (act,label,cls='primary') => `<div class="row footer">${['save','saveCat'].includes(act)
+  ? button('resetForm','Сбросить','action') : button('close','Отмена','action')}${button(act,label,'action '+cls)}</div>`;
 const field = (id,label,value='') => `<label><b>${label}</b><input id="${id}" value="${esc(value)}" maxlength="255" placeholder="Введите название" required></label>`;
 const number = (id,label,value='') => `<input type="number" step="any" min="0" max="100" id="${id}" aria-label="${label}" placeholder="${label}" value="${value}">`;
 let categories = [...new Set(source.map(x=>x.c))].map((n,id)=>({id,n,w:100}));
@@ -181,13 +185,21 @@ function confirmAction(name,description,label,act,id='',ok=false){
   popup('',`<div class="confirm"><h2 id="heading">${name}</h2><b>${description}</b>${actions(act,label,ok?'ok':'danger')}</div>`);
   modal.dataset.id=id;
 }
+const features={allergens:[],restrictions:[]};
+const groups=['cats','allergens','restrictions'];
+const labels=['Категории','Аллергены','Ограничения'];
+const hints=['Поиск по категориям','Поиск аллергенов','Поиск ограничений'];
+let activeGroup, queries;
+function options(){
+  return !$('#picker')||activeGroup===0 ? categories : features[groups[activeGroup]];
+}
 function choiceBox(){
   return `<div class="spread"><b>Категории</b><span id="selectedCount"></span></div>
     <div style="margin-top:9px">${search('catSearch','Поиск по категориям')}</div><div class="choices"></div>`;
 }
 function drawChoices(){
   const q=norm($('#catSearch').value);
-  $('.choices').innerHTML=categories.filter(c=>norm(c.n).includes(q)).sort((a,b)=>a.n.localeCompare(b.n,'ru')).map(c=>
+  $('.choices').innerHTML=options().filter(c=>norm(c.n).includes(q)).sort((a,b)=>a.n.localeCompare(b.n,'ru')).map(c=>
     `<label class="check"><input type="checkbox" value="${c.id}" ${choices.has(c.id)?'checked':''}>${title(c.n)}</label>`).join('');
   countChoices();
 }
@@ -214,9 +226,10 @@ function categoryDialog(x){
 }
 function titleRaw(s){return s?s[0].toUpperCase()+s.slice(1):''}
 function ingredientDialog(x){
+  activeGroup=0; queries=['','',''];
   draft=x?{...x,aliases:[...x.aliases]}:{n:'',cats:[],aliases:[],code:'',p:''};
   popup(x?'Редактирование':'Новый ингредиент',field('name','Название',titleRaw(draft.n))+
-    `<div class="spread" style="margin:15px 0 6px"><b>Категории</b>Можно несколько</div>
+    `<div id="groups">${segment('group',labels,0)}</div>
     ${button('pick','','pick','aria-label="Выбрать категории"')}
     <div id="picker" hidden class="picker"></div>
     <div class="field"><div><b>Базовый штраф</b><small>От 0 до 100</small></div>${number('penalty','0–100',draft.p)}</div>
@@ -228,8 +241,19 @@ function ingredientDialog(x){
   drawPicked(); drawAliases();
 }
 function drawPicked(){
-  $('.pick').innerHTML=draft.cats.map(tag).join('')||'Выберите категории';
+  const label=labels[activeGroup].toLowerCase();
+  $('.pick').setAttribute('aria-label','Выбрать '+label);
+  $('.pick').innerHTML=(draft[groups[activeGroup]]||[]).map(id=>activeGroup===0 ? tag(id) :
+    `<span class="tag t3">${title(options().find(x=>x.id===id).n)}</span>`).join('')||'Выберите '+label;
   $('#picker').hidden=true;
+}
+function openPicker(){
+  choices=new Set(draft[groups[activeGroup]]);
+  $('#picker').innerHTML=search('catSearch',hints[activeGroup],queries[activeGroup])+
+    '<div class="choices"></div><div class="spread"><small>Можно выбрать несколько</small><b id="selectedCount"></b></div>'+
+    button('done','Готово','action primary','style="margin-top:10px;width:100%"');
+  $('#picker').hidden=false;
+  drawChoices();
 }
 function drawAliases(){
   $('#aliases').innerHTML=draft.aliases.map((a,i)=>`<div class="spread alias">${title(a)}${button('removeAlias','','clear',`data-i="${i}" aria-label="Убрать синоним"`)}</div>`).join('')||'<p>Укажите другие названия ингредиента</p>';
@@ -246,7 +270,6 @@ async function saveIngredient(){
   const n=$('#name').value.trim(), code=$('#additive').checked?norm($('#code').value).toUpperCase():'';
   if(!n) return error('Введите название ингредиента');
   if(items.some(x=>x.id!==draft.id&&norm(x.n)===norm(n))) return error('Ингредиент с таким названием уже есть');
-  if(!$('#picker').hidden) draft.cats=[...choices];
   if(!draft.cats.length) return error('Выберите категорию');
   if(!$('#penalty').value||!$('#penalty').checkValidity()) return error('Укажите штраф от 0 до 100');
   if($('#additive').checked&&!/^E\d{3,4}[A-Z]?$/.test(code)) return error('Укажите Е-код, например E211');
@@ -289,11 +312,19 @@ document.addEventListener('input',e=>{
     if(el.id==='userQuery') userQuery=v;
     limit=page==='users'?4:7; drawTable();
   }
-  if(el.id==='catSearch') drawChoices();
+  if(el.id==='catSearch'){
+    if($('#picker')) queries[activeGroup]=v;
+    drawChoices();
+  }
   if(el.id==='additive') $('#codeField').hidden=!el.checked;
   if(el.id==='weight'&&draft.id!=null) $('#weightNote').textContent='Было '+draft.w+' % → станет '+v+' %';
   if(el.closest('.choices')){
     if(el.checked) choices.add(+v); else choices.delete(+v);
+    if($('#picker')){
+      draft[groups[activeGroup]]=[...choices];
+      drawPicked();
+      $('#picker').hidden=false;
+    }
     countChoices();
   }
 });
@@ -350,12 +381,19 @@ async function handleClick(b){
       if(!selecting)return ingredientDialog(items.find(x=>x.id===id));
       if(selected.has(id))selected.delete(id);else selected.add(id);
       return drawTable(true);
-    case 'pick':
-      if(!$('#picker').hidden)return drawPicked();
-      choices=new Set(draft.cats);
-      $('#picker').innerHTML=choiceBox()+button('done','Готово','action primary','style="margin-top:10px;width:100%"');
-      $('#picker').hidden=false;drawChoices();return;
-    case 'done':draft.cats=[...choices];return drawPicked();
+    case 'resetForm':
+      return $('#picker') ? ingredientDialog(items.find(x=>x.id===draft.id))
+        : categoryDialog(categories.find(x=>x.id===draft.id));
+    case 'group':{
+      const expanded=!$('#picker').hidden;
+      activeGroup=id;
+      $('#groups').innerHTML=segment('group',labels,id);
+      drawPicked();
+      if(expanded) openPicker();
+      return;
+    }
+    case 'pick':return $('#picker').hidden ? openPicker() : drawPicked();
+    case 'done':return drawPicked();
     case 'alias':return addAlias();
     case 'removeAlias':draft.aliases.splice(id,1);return drawAliases();
     case 'save':return saveIngredient();

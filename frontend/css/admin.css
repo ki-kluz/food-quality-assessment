@@ -147,3 +147,9 @@ output{position:fixed;top:15px;pointer-events:none;border-radius:25px;padding:10
 }
 
 @media (min-width:600px){main{border-radius:30px;box-shadow:0 8px 40px rgba(0,0,0,.15)}}
+#groups{margin:6px 0}
+#groups button{min-width:0;font-size:clamp(11px,3.55vw,14px)}
+.picker .spread{font-size:13px;margin-top:8px;flex-wrap:wrap}
+.picker label{overflow-wrap:anywhere}
+.pick .tag{padding-inline:8px;max-width:100%}
+.caption .clear{min-width:44px;min-height:44px}
