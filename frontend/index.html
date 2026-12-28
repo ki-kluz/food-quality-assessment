@@ -6,9 +6,8 @@
 <title>FoodQA</title>
 <link rel="preload" as="image" href="assets/bg/welcome.webp" type="image/webp">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=15">
+<link rel="stylesheet" href="css/style.css?v=16">
+<link rel="stylesheet" href="css/profile.css">
 </head>
 <body data-bg="welcome">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.6"/></filter><filter id="rough-home"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></svg>
@@ -16,7 +15,7 @@
 
 <section class="screen on" id="welcome"><div class="wrap">
 <h1>FoodQA</h1><div class="pill title">Что это?</div>
-<div class="card">FoodQA («Система оценки качества состава пищевых продуктов») – приложение, которое анализирует ингредиенты продукта, выявляет потенциально нежелательные компоненты и пищевые добавки, а также оценивает безопасность и натуральность состава.<br><br>Пользователь может загрузить фотографию состава или ввести его текстом, после чего система предоставляет итоговый балл от 0 до 100 с подробным объяснением причин оценки.<br><br>Ориентация как на глобальные, так и на местные продукты.</div>
+<div class="card">FoodQA оценивает состав пищевых продуктов, выявляет добавки и нежелательные компоненты. Подходит для местных и зарубежных продуктов.<br><br>Загрузите фото состава или введите текст. FoodQA поставит оценку от 0 до 100 и объяснит, что на неё повлияло.<br><br>В профиле можно указать аллергены, ограничения и нежелательные ингредиенты. FoodQA предупредит, если обнаружит их в составе продукта. Заполнять профиль необязательно.</div>
 <button class="pill pol" data-go="policy">Политика хранения и обработки данных<img class="i" src="assets/icons/expand.png" alt=""></button>
 <button class="pill start" data-go="home">Старт</button></div></section>
 
@@ -25,6 +24,7 @@
 <div class="wrap"><h1>FoodQA</h1>
 <div class="card big" id="bText" role="button" tabindex="0"><img class="note" src="assets/icons/note.png" alt="">Ввести текст</div>
 <div class="row"><button class="pill ic" id="bGal"><img class="i2" src="assets/icons/inbox.png" alt="">Выбрать фото</button><button class="pill ic" id="bCam"><img class="i2" src="assets/icons/camera.png" alt="">Сделать фото</button></div></div>
+<button class="pill" id="bProfile"><span class="avatar" aria-hidden="true"></span>Профиль</button>
 <input type="file" id="fGal" accept="image/jpeg,image/png" hidden><input type="file" id="fCam" accept="image/jpeg,image/png" capture="environment" hidden></section>
 
 <section class="screen" id="photoS"><div class="top"><button class="pill" data-go="home"><img class="i" src="assets/icons/back.png" alt="">Назад</button><span></span></div>
@@ -73,9 +73,24 @@
 <h3>Штрафы и веса категорий</h3>
 <table id="tbl"></table>
 <p class="hint" style="text-align:left">Оценка рассчитана по методике FoodQA, не является медицинским заключением и не заменяет консультацию специалиста.</p></div></div></div>
-<div class="modal sheet" id="mPol"><div class="sc"><button class="ci sx" data-close aria-label="Закрыть"><img class="i" src="assets/icons/close.png" alt=""></button><h2>Политика данных</h2><p class="sub">Фото удаляется сразу после распознавания. Хранятся только ваш Telegram ID, текст состава, дата и результат проверки. Историю можно удалить в любой момент.</p></div></div>
+<div class="modal sheet" id="mPol"><div class="sc"><button class="ci sx" data-close aria-label="Закрыть"><img class="i" src="assets/icons/close.png" alt=""></button><h2>Политика данных</h2><p class="sub">Фото продукта обрабатывается на сервере и удаляется после распознавания.<br><br>Сохраняются ваш Telegram ID, разобранный состав, дата и результат проверки, запрошенное пояснение и настройки профиля.<br><br>Имя, фотография профиля и имя пользователя загружаются из Telegram для отображения в приложении и не сохраняются в FoodQA.<br><br>При очистке текста с фото или запросе пояснения текст может передаваться внешней модели. Настройки профиля ей не передаются.<br><br>Историю проверок и настройки профиля можно удалить в любой момент.</p></div></div>
+
+<div class="modal sheet" id="profile" role="dialog" aria-modal="true" aria-label="Профиль">
+  <div class="sc">
+    <button class="ci sx" id="closeProfile" aria-label="Закрыть профиль"><img class="i" src="assets/icons/close-sm.png" alt=""></button>
+    <div id="settings"></div>
+    <section id="personalStats">
+      <h2>Моя статистика</h2>
+      <div class="periods">
+        <button data-period="day">За день</button><button data-period="month">За месяц</button><button data-period="all">За всё время</button>
+      </div>
+      <div id="summary" aria-live="polite"></div>
+    </section>
+  </div>
+</div>
 
 <script src="../db/ingredients.js?v=469-3"></script>
-<script src="js/app.js?v=38"></script>
+<script src="js/app.js?v=39"></script>
+<script src="js/profile.js"></script>
 </body>
 </html>

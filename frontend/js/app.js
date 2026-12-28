@@ -299,11 +299,11 @@ const bgFor=id=>{document.body.dataset.bg=BGMAP[id]||"home"}; bgFor("welcome");
 const stack=[];let cur="welcome";
 function go(id,back){ $("#"+cur).classList.remove("on"); if(!back&&cur!==id)stack.push(cur); cur=id; $("#"+id).classList.add("on"); bgFor(id); $("#"+id).scrollTop=0; document.body.style.setProperty("--sy","0px");
   if(tg){ id==="welcome"?tg.BackButton.hide():tg.BackButton.show(); } }
-if(tg) tg.BackButton.onClick(()=>{ if(cur==="result")resultBack(); else if(cur==="home")homeBack(); else go("home",true); }); // с результата — к составу/истории, как стрелка на экране
+if(tg) tg.BackButton.onClick(()=>{ if($("#profile").classList.contains("on"))closeProfilePanel(); else if(cur==="result")resultBack(); else if(cur==="home")homeBack(); else go("home",true); }); // с результата — к составу/истории, как стрелка на экране
 $$("[data-go]").forEach(b=>b.onclick=()=>{ const t=b.dataset.go; if(t==="policy")return $("#mPol").classList.add("on"); go(t); });
 $("#bBackRes").onclick=resultBack; // со «Результата» — на предыдущий экран (состав или история)
 $$("[data-close]").forEach(b=>b.onclick=()=>b.closest(".modal").classList.remove("on"));
-$$(".modal").forEach(m=>m.addEventListener("click",e=>{ if(e.target===m)m.classList.remove("on") }));
+$$(".modal").forEach(m=>m.addEventListener("click",e=>{ if(e.target===m){if(m.id==="profile")closeProfilePanel();else m.classList.remove("on")} }));
 
 function alertBox(title, body, btns){
   $("#aT").textContent=title; $("#aB").textContent=body||""; $("#aB").style.display=body?"":"none";
