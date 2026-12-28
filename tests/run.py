@@ -68,6 +68,8 @@ def local_catalog():
         return None
     files = [
         "db/schema.sql",
+        "db/profile_links.sql",
+        "backend/app/schema.py",
         "db/ingredients.js",
         "backend/app/seed.py",
         "backend/app/catalog.py",
