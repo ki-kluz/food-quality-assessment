@@ -60,3 +60,35 @@ def test_preferences_rollback(client, uid, sql):
     finally:
         sql("DROP TRIGGER fail_save ON user_restrictions")
         sql("DROP FUNCTION fail_save()")
+
+
+def test_personal_matches(client, uid):
+    text = "молоко, молоко, смесь (Е-211, бензоат натрия), абракадабра"
+    first = scan(client, uid, text)
+    assert first["unknown"] and first["id"]
+    aid = first["id"]
+    path = API + f"scans/{aid}/matches"
+
+    def check():
+        return client.get(path, headers=user(uid)).json()
+
+    assert check() == {"state": "empty"}
+    milk = selection(client, uid, "молоко")
+    for n in range(1, 4):
+        save(client, uid, {**EMPTY, **dict(list(milk.items())[:n])})
+        item, = check()["matches"]
+        assert len(item["reasons"]) == n and item["name"] == "молоко"
+    save(client, uid, selection(client, uid))
+    result = check()
+    assert [x["name"] for x in result["matches"]] == ["молоко", "e211"]
+    assert client.get(path, headers=user(42)).status_code == 404
+    for owner, expected in [(uid, {str(aid): result}), (42, {})]:
+        assert client.post(API + "history/matches", headers=user(owner), json=[aid]).json() == expected
+    assert len(history(client, uid)) == 1
+    second = scan(client, uid, text)
+    for key in set(first) - {"id", "ts"}:
+        assert first[key] == second[key]
+    save(client, uid, dict(EMPTY, unwanted=selection(client, uid, "соль")["unwanted"]))
+    assert check() == {"state": "checked", "matches": []}
+    assert scan(client, uid, "абракадабра")["id"] is None
+    assert len(history(client, uid)) == 2
