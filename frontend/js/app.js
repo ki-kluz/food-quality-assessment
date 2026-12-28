@@ -299,7 +299,7 @@ const bgFor=id=>{document.body.dataset.bg=BGMAP[id]||"home"}; bgFor("welcome");
 const stack=[];let cur="welcome";
 function go(id,back){ $("#"+cur).classList.remove("on"); if(!back&&cur!==id)stack.push(cur); cur=id; $("#"+id).classList.add("on"); bgFor(id); $("#"+id).scrollTop=0; document.body.style.setProperty("--sy","0px");
   if(tg){ id==="welcome"?tg.BackButton.hide():tg.BackButton.show(); } }
-if(tg) tg.BackButton.onClick(()=>{ if($("#profile").classList.contains("on"))closeProfilePanel(); else if(cur==="result")resultBack(); else if(cur==="home")homeBack(); else go("home",true); }); // с результата — к составу/истории, как стрелка на экране
+if(tg) tg.BackButton.onClick(()=>{ if($("#profile").classList.contains("on"))closeProfilePanel(); else if($(".sheet.on"))$(".sheet.on").classList.remove("on"); else if(cur==="result")resultBack(); else if(cur==="home")homeBack(); else go("home",true); }); // с результата — к составу/истории, как стрелка на экране
 $$("[data-go]").forEach(b=>b.onclick=()=>{ const t=b.dataset.go; if(t==="policy")return $("#mPol").classList.add("on"); go(t); });
 $("#bBackRes").onclick=resultBack; // со «Результата» — на предыдущий экран (состав или история)
 $$("[data-close]").forEach(b=>b.onclick=()=>b.closest(".modal").classList.remove("on"));
@@ -397,7 +397,16 @@ function refresh(){
   paint(); pt=setTimeout(async()=>{ correctEditor(true); paint(); const t=$("#ta").value;
   try{ flagged = t.trim().length<3 ? [] : API_BASE ? (await (await fetch(API_BASE+"/api/v1/scans/preview",{method:"POST",headers:H,body:JSON.stringify({text:t})})).json()).flagged : evaluateLocal(t).negatives.map(i=>i.name); }catch(e){flagged=[]}
   paint(); },450); }
-document.addEventListener("click",e=>{const b=e.target.closest(".xr"); if(b){const expanded=b.closest(".card").classList.toggle("open"); b.setAttribute("aria-expanded",String(expanded)); b.setAttribute("aria-label",expanded?"Свернуть":"Развернуть");}});
+function setExpanded(button,expanded){
+  button.closest(".card").classList.toggle("open",expanded);
+  button.setAttribute("aria-expanded",String(expanded));
+  button.setAttribute("aria-label",expanded?"Свернуть":"Развернуть");
+  button.querySelector("img").src="assets/icons/"+(expanded?"minus":"expand")+".png";
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest(".xr");
+  if(b)setExpanded(b,!b.closest(".card").classList.contains("open"));
+});
 
 // Уменьшаем фото до ~2000px и пересохраняем в JPEG: быстрее грузится, исправляется ориентация, снимается проблема с нестандартными типами
 async function shrink(f,max=2000){
@@ -447,7 +456,7 @@ $("#bEval").onclick=()=>{
   correctEditor(); paint(); evaluate(editor.value);
 };
 
-const lvl=s=>s>=80?["отличный состав!","#5a9a1a"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
+const lvl=s=>s>=80?["отличный состав!","#6ba51b"]:s>=50?["средняя оценка","#e8a63a"]:["низкая оценка","#d9534f"];
 const isRated=r=>r.rated!==undefined?r.rated:(r.unknownShare||0)<0.5;      // «много неизвестного» = оценку ставить нельзя (порог 0.5 — как UNRATED_SHARE на сервере)
 const GRAY="#9aa5ad", STRIPES="repeating-linear-gradient(45deg,#c5ccd1 0 8px,#dfe3e6 8px 16px)";
 const hs=h=>(h.rated!==undefined?h.rated:isRated(h.r||{}))?[lvl(h.score)[1],h.score+" / 100"]:[GRAY,"невозможно оценить"];
@@ -470,6 +479,7 @@ function showResult(r){
   $("#rl").textContent=l; $("#rp").innerHTML=li(r.positives); $("#rn").innerHTML=li(r.negatives);
   $("#ru").textContent=r.unknown.length?r.unknown.join(", "):"Отсутствуют"; $("#rf").textContent=displayComposition(r);
   go("result");
+  loadMatches($("#rs").closest(".card"),[r]);
 }
 $("#bHow").onclick=async()=>{
   let rows=Object.entries(CATS).map(([category,v])=>({category,min:Math.min(...v),max:Math.max(...v),weight:100}));
@@ -549,6 +559,7 @@ function cancelComparison() {
   updateEditor();
   last = saved.first;
   go("result", true);
+  loadMatches($("#rs").closest(".card"),[last]);
   $("#result").scrollTop = saved.scroll;
 }
 $("#cancelCompare").onclick = cancelComparison;
@@ -618,6 +629,7 @@ function renderPair(first, second) {
   $("#single").hidden = true;
   $("#pair").hidden = false;
   go("result", true);
+  loadMatches($(".pairScores"),products);
 }
 
 
@@ -628,22 +640,44 @@ const store=a=>{try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}};
 function save(r){ if(API_BASE || r.unknownShare===1)return; const a=lload(); a.unshift({ts:r.ts,score:r.score,list:r.raw||r.ingredients.join(", "),r}); store(a); }
 async function hload(){ if(!API_BASE)return lload(); const r=await fetch(API_BASE+"/api/v1/history?limit=50",{headers:H}); if(!r.ok)throw 0; return (await r.json()).items; }
 async function hdel(h){ if(API_BASE)await fetch(API_BASE+"/api/v1/history/"+h.id,{method:"DELETE",headers:H}); else store(lload().filter(x=>x.ts!==h.ts)); }
-async function hopen(h){ try{ if(API_BASE){const r=await fetch(API_BASE+"/api/v1/history/"+h.id,{headers:H}); if(!r.ok)throw 0; last=await r.json();} else last=h.r; showResult(last); }catch(e){alertBox("Не получилось открыть","Повторите попытку позже.",[["Понятно"]])} }
+async function hopen(h){
+  const version=++historyVersion;
+  try{
+    let result=h.r;
+    if(API_BASE){
+      const response=await fetch(API_BASE+"/api/v1/history/"+h.id,{headers:H});
+      if(!response.ok)throw new Error();
+      result=await response.json();
+    }
+    if(version!==historyVersion||cur!=="hist")return;
+    last=result;
+    showResult(last);
+  }catch{
+    if(version===historyVersion&&cur==="hist")
+      alertBox("Не получилось открыть","Повторите попытку позже.",[["Понятно"]]);
+  }
+}
 const fmt=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0");return `${p(d.getDate())}.${p(d.getMonth()+1)}.${d.getFullYear()} (${p(d.getHours())}:${p(d.getMinutes())})`};
+let historyVersion=0;
 async function renderHist(reset){
+  const version=++historyVersion;
   if(reset){shown=5;open=new Set()}
-  let a=[]; try{a=await hload()}catch(e){ $("#hl").innerHTML='<div class="card">Не удалось загрузить историю. Повторите позже.</div>'; return; }
+  let a=[]; try{a=await hload()}catch(e){ if(version!==historyVersion)return; $("#hl").innerHTML='<div class="card">Не удалось загрузить историю. Повторите позже.</div>'; return; }
+  if(version!==historyVersion)return;
+  const entries=[];
   const key=h=>h.id||h.ts; if(reset&&a[0])open.add(key(a[0]));
   const el=$("#hl"); el.innerHTML=a.length?"":'<div class="card">Пока пусто. Проверьте состав — результат появится здесь.</div>';
   const vis=a.slice(0,Math.min(shown,8));
   vis.forEach(h=>{
     const o=open.has(key(h)), d=document.createElement("div"); d.className="card hi";
-    d.innerHTML=`<div class="h"><span><b>Дата:</b> ${fmt(h.ts)}</span><span><button class="ci ex" aria-label="${o?"Свернуть":"Развернуть"}"><img class="i" src="assets/icons/${o?"minus":"expand"}.png" alt=""></button> <button class="ci x" aria-label="Удалить"><img class="i" src="assets/icons/close-sm.png" alt=""></button></span></div>`+(o?`<div><b>Оценка:</b> <span style="color:${hs(h)[0]};font-weight:800">${hs(h)[1]}</span></div><div><b>Список ингредиентов:</b> ${esc(h.list)}</div><button class="pill sm" style="align-self:flex-start">Открыть</button>`:"");
+    d.innerHTML=`<div class="h"><span><b>Дата:</b> ${fmt(h.ts)}</span><span><button class="ci ex" aria-label="${o?"Свернуть":"Развернуть"}"><img class="i" src="assets/icons/${o?"minus":"expand"}.png" alt=""></button> <button class="ci x" aria-label="Удалить"><img class="i" src="assets/icons/close-sm.png" alt=""></button></span></div>`+(o?`<div><b>Оценка:</b> <span style="color:${hs(h)[0]};font-weight:800">${hs(h)[1]}</span></div><div class="historyMatches"></div><div><b>Список ингредиентов:</b> ${esc(h.list)}</div><button class="pill sm" style="align-self:flex-start">Открыть</button>`:"");
     d.querySelector(".ex").onclick=()=>{o?open.delete(key(h)):(open.size>=2&&open.delete([...open][0]),open.add(key(h)));renderHist()};
     d.querySelector(".x").onclick=async()=>{await hdel(h);renderHist()};
     const ob=d.querySelector(".pill"); if(ob) ob.onclick=()=>hopen(h);
     el.appendChild(d);
+    entries.push({id:h.id,row:d});
   });
+  historyMatches(entries);
   $("#bMore").style.display=a.length>vis.length&&shown<8?"":"none";
 }
 $("#bMore").onclick=()=>{shown+=5;renderHist()};
